@@ -34,7 +34,7 @@
   .btn-pine{ background:#2F6F5E; color:#fff; } .btn-pine:hover{ background:#225446; }
   .btn-line{ background:#06C755; color:#1A202C; border-color:#1A202C; } .btn-line:hover{ background:#05A847; }
   .btn-light{ background:#fff; color:#1B365D; border-color:#1B365D; } .btn-light:hover{ background:#EEF3FA; }
-  .btn-danger{ background:#fff; color:#9B2C2C; border-color:#9B2C2C; }
+  .btn-danger{ background:#fff; color:#9B2C2C; border-color:#9B2C2C; } .btn-danger:hover{ background:#FEF2F2; }
   .btn-tool{ min-height:52px; padding:.4rem 1rem; background:#fff; color:#1B365D; border:2px solid #fff; border-radius:14px; font-weight:700; cursor:pointer; white-space:nowrap; font-size:1rem; }
   .btn-tool[aria-pressed="true"]{ background:#B45309; color:#fff; border-color:#fff; }
   .tab{ min-height:56px; padding:.5rem 1.2rem; border-radius:14px; border:2px solid #1B365D; background:#fff; color:#1B365D; font-weight:700; cursor:pointer; font-size:1rem; }
@@ -150,7 +150,7 @@
             <input id="bTitle" type="text" class="fld mt-1" placeholder="請輸入完整活動名稱" required>
           </label>
           <label class="block font-bold">活動日期與時間（必填）
-            <input id="bDate" type="text" class="fld mt-1" placeholder="YYYY-MM-DD HH:mm" required>
+            <input id="bDate" type="datetime-local" class="fld mt-1" required>
           </label>
           <label class="block font-bold sm:col-span-2">集合／活動地點（必填）
             <input id="bLocation" type="text" class="fld mt-1" placeholder="請輸入詳細活動地址或集合地點" required>
@@ -219,7 +219,7 @@
   <div id="lineDlgBody"></div>
   <div class="mt-6 flex flex-wrap justify-end gap-3 border-t-2 border-slate-200 pt-4">
     <button type="button" id="btnCopyLineText" class="btn btn-navy">📋 複製訊息文字</button>
-    <button type="button" id="btnShareLinePicker" class="btn btn-line">🟢 開啟 LINE 群組選擇器推播</button>
+    <button type="button" id="btnShareLinePicker" class="btn btn-line">🟢 推播活動卡片至 LINE 群組</button>
     <button type="button" id="btnCloseLineDlg" class="btn btn-light">關閉</button>
   </div>
 </dialog>
@@ -241,6 +241,37 @@ const CONFIG = {
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"'`]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'}[m]));
 const taipeiDate = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+
+// 統一格式化日期時間為 YYYY-MM-DD HH:mm
+function formatDateTime(val) {
+  if (!val) return "";
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return s.slice(0, 16).replace("T", " ");
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) {
+    const parts = new Intl.DateTimeFormat("zh-TW", {
+      timeZone: "Asia/Taipei",
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false
+    }).formatToParts(d).reduce((acc, p) => (acc[p.type] = p.value, acc), {});
+    const hr = parts.hour === "24" ? "00" : parts.hour;
+    return `${parts.year}-${parts.month}-${parts.day} ${hr}:${parts.minute}`;
+  }
+  return s;
+}
+
+// 統一格式化日期為 YYYY-MM-DD（供截止日顯示與精準比對）
+function formatDate(val) {
+  if (!val) return "";
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(d);
+  }
+  return s;
+}
 
 function toast(msg) {
   const t = $("#toast");
@@ -290,7 +321,7 @@ const EVT_STATE = {
 let builderQuestions = [
   { id:"q_1", label:"餐點選擇", type:"single", options:["葷食便當","素食便當","不需備餐"], required:true, isStat:true },
   { id:"q_2", label:"交通與接駁調查", type:"single", options:["自行前往","搭乘接駁車","大眾運輸"], required:true, isStat:true },
-  { id:"q_3", label:"無障礙輔具與協助需求（可複選）", type:"multi", options:["無特殊需求","輪椅使用者","助行器／手杖","需志工協助"], required:false, isStat:true },
+  { id:"q_3", label:"無障礙輔具與協助需求（可複選）", type:"multi", options:["無特殊需求","輪椅使用者","助行器／手杖","需志工協助推行"], required:false, isStat:true },
   { id:"q_4", label:"備註或提問", type:"text", options:[], required:false, isStat:false }
 ];
 
@@ -318,7 +349,15 @@ function normalizeEvents(rawEvents) {
     if (myReg && myReg.answersJson && !myReg.answers) {
       try { myReg.answers = JSON.parse(myReg.answersJson); } catch(e){}
     }
-    return { ...ev, questions:qs, statsFields:sf, registrations:regs, myReg };
+    return {
+      ...ev,
+      date: formatDateTime(ev.date),
+      deadline: formatDate(ev.deadline),
+      questions: qs,
+      statsFields: sf,
+      registrations: regs,
+      myReg
+    };
   });
 }
 
@@ -454,7 +493,9 @@ function renderEventList() {
         <form class="mt-6 rounded-2xl border-2 border-emerald-800/30 bg-emerald-50/40 p-6 space-y-4" data-reg-form="${esc(ev.id)}">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-3">
             <h4 class="text-xl font-black text-navy">📝 活動報名與需求調查表</h4>
-            <span class="text-sm font-bold text-emerald-800">${currentUser ? `報名人：${esc(currentUser.name)}（${esc(currentUser.memberNo)}・${esc(currentUser.phone)}）` : "請先登入 LINE 會員帳號後填寫"}</span>
+            ${currentUser
+              ? `<span class="text-sm font-bold text-emerald-800">報名人：${esc(currentUser.name)}（${esc(currentUser.memberNo)}・${esc(currentUser.phone)}）</span>`
+              : `<button type="button" class="btn btn-line" style="min-height:42px;padding:.25rem .9rem;font-size:.9rem" onclick="document.getElementById('btnLineLogin').click()">🟢 點此先登入 LINE 會員帳號</button>`}
           </div>
 
           <div class="grid md:grid-cols-2 gap-4">
@@ -463,6 +504,7 @@ function renderEventList() {
 
           <div class="pt-3 flex flex-wrap items-center gap-4">
             <button type="submit" class="btn btn-navy" ${(isFull || isExpired) ? "disabled" : ""}>${isExpired ? "已截止報名" : isFull ? "名額已滿" : (myReg ? "💾 更新我的活動調查回覆" : "✅ 送出活動報名")}</button>
+            ${(myReg && !isExpired) ? `<button type="button" class="btn btn-danger" data-cancel-reg="${esc(ev.id)}" data-reg-id="${esc(myReg.id)}">❌ 取消我的報名</button>` : ""}
             <span class="text-sm text-slate-600">送出後系統會自動發送報名確認通知至您的 LINE。</span>
           </div>
         </form>
@@ -578,20 +620,23 @@ function renderStatsView(selectedEventId) {
       }).join("")}
     </div>`;
 
-  const regs = ev.registrations || [];
+  const regs = (ev.registrations || []).filter(r => r.status !== "已取消");
   if (!isEvtAdmin) {
     $("#statRegTableBox").innerHTML = "";
     return;
   }
   $("#statRegTableBox").innerHTML = `
-    <h4 class="text-xl font-black text-navy">📋 報名會員名冊與問卷填答明細（共 ${regs.length} 筆）</h4>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h4 class="text-xl font-black text-navy">📋 報名會員名冊與問卷填答明細（共 ${regs.length} 筆）</h4>
+      <button type="button" class="btn btn-pine" style="min-height:48px;padding:.35rem 1rem" data-export-csv="${esc(ev.id)}">📥 匯出報名名冊（CSV / Excel）</button>
+    </div>
     <div class="mt-3 overflow-x-auto border-2 border-slate-300 rounded-2xl bg-white">
       <table class="w-full text-left text-sm">
         <thead class="bg-slate-100">
           <tr>
             <th class="p-3 font-black text-navy">報名序號</th>
             <th class="p-3 font-black text-navy">姓名（會員編號）</th>
-            <th class="p-3 font-black text-navy">身分別／縣市</th>
+            <th class="p-3 font-black text-navy">身分別／縣市／電話</th>
             ${(ev.questions || []).map(q => `<th class="p-3 font-black text-navy">${esc(q.label)}</th>`).join("")}
           </tr>
         </thead>
@@ -600,7 +645,7 @@ function renderStatsView(selectedEventId) {
             <tr class="border-t border-slate-200">
               <td class="p-3 font-bold">${esc(r.id)}</td>
               <td class="p-3 font-bold">${esc(r.name)}（${esc(r.memberNo)}）</td>
-              <td class="p-3">${esc(r.roleGroup)}・${esc(r.city)}</td>
+              <td class="p-3">${esc(r.roleGroup)}・${esc(r.city)}・${esc(r.phone || "")}</td>
               ${(ev.questions || []).map(q => {
                 const v = (r.answers || {})[q.id];
                 return `<td class="p-3">${esc(Array.isArray(v) ? v.join("、") : (v || "—"))}</td>`;
@@ -609,6 +654,122 @@ function renderStatsView(selectedEventId) {
         </tbody>
       </table>
     </div>`;
+}
+
+// 匯出 CSV（含 UTF-8 BOM 確保 Excel 開啟不亂碼）
+function exportEventCsv(evId) {
+  const ev = EVT_STATE.events.find(x => x.id === evId);
+  if (!ev) return;
+  const regs = (ev.registrations || []).filter(r => r.status !== "已取消");
+  if (!regs.length) return toast("目前尚無報名資料可匯出");
+
+  const headers = ["報名序號", "會員編號", "姓名", "身分別", "所在縣市", "聯絡電話", ...(ev.questions || []).map(q => q.label)];
+  const csvEscape = val => `"${String(val ?? "").replace(/"/g, '""')}"`;
+
+  const rows = regs.map(r => [
+    r.id,
+    r.memberNo,
+    r.name,
+    r.roleGroup,
+    r.city,
+    r.phone || "",
+    ...(ev.questions || []).map(q => {
+      const v = (r.answers || {})[q.id];
+      return Array.isArray(v) ? v.join("、") : (v || "");
+    })
+  ]);
+
+  const csvContent = "\uFEFF" + [headers, ...rows].map(row => row.map(csvEscape).join(",")).join("\r\n");
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${ev.title}_報名名冊_${taipeiDate()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  toast("已匯出 CSV 報名名冊（可用 Excel 開啟）");
+}
+
+// 產生 LINE Flex Message 活動推播卡片
+function buildEventFlexMessage(ev) {
+  const st = calcStatsForEvent(ev);
+  const regUrl = `${CONFIG.LIFF_EVENT_URL}?event=${encodeURIComponent(ev.id)}`;
+  return {
+    type: "flex",
+    altText: `📢 活動報名通知：${ev.title}（${ev.date}）`,
+    contents: {
+      type: "bubble",
+      size: "mega",
+      header: {
+        type: "box",
+        layout: "vertical",
+        backgroundColor: "#1B365D",
+        paddingAll: "16px",
+        contents: [
+          { type: "text", text: "社團法人台灣帕金森病友權益促進會", color: "#FBBF24", size: "xs", weight: "bold" },
+          { type: "text", text: ev.title, color: "#FFFFFF", size: "lg", weight: "bold", wrap: true, margin: "xs" }
+        ]
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        paddingAll: "16px",
+        contents: [
+          {
+            type: "box", layout: "baseline", spacing: "sm",
+            contents: [
+              { type: "text", text: "📅 時間", color: "#2F6F5E", size: "sm", weight: "bold", flex: 2 },
+              { type: "text", text: ev.date, color: "#1A202C", size: "sm", weight: "bold", flex: 5, wrap: true }
+            ]
+          },
+          {
+            type: "box", layout: "baseline", spacing: "sm",
+            contents: [
+              { type: "text", text: "📍 地點", color: "#2F6F5E", size: "sm", weight: "bold", flex: 2 },
+              { type: "text", text: ev.location, color: "#1A202C", size: "sm", flex: 5, wrap: true }
+            ]
+          },
+          {
+            type: "box", layout: "baseline", spacing: "sm",
+            contents: [
+              { type: "text", text: "👥 名額", color: "#2F6F5E", size: "sm", weight: "bold", flex: 2 },
+              { type: "text", text: `上限 ${ev.quota} 人（已報 ${st.totalRegistered} 人）`, color: "#1A202C", size: "sm", flex: 5, wrap: true }
+            ]
+          },
+          {
+            type: "box", layout: "baseline", spacing: "sm",
+            contents: [
+              { type: "text", text: "⏳ 截止", color: "#2F6F5E", size: "sm", weight: "bold", flex: 2 },
+              { type: "text", text: ev.deadline, color: "#B45309", size: "sm", weight: "bold", flex: 5 }
+            ]
+          },
+          { type: "separator", margin: "md" },
+          { type: "text", text: ev.description || "歡迎病友與家屬踴躍報名參加！", color: "#4A5568", size: "sm", wrap: true, margin: "md" }
+        ]
+      },
+      footer: {
+        type: "box",
+        layout: "vertical",
+        paddingAll: "12px",
+        contents: [
+          {
+            type: "button",
+            style: "primary",
+            color: "#B45309",
+            height: "md",
+            action: {
+              type: "uri",
+              label: "立即開啟活動表單報名",
+              uri: regUrl
+            }
+          }
+        ]
+      }
+    }
+  };
 }
 
 function renderBuilderQuestions() {
@@ -650,6 +811,7 @@ function renderBuilderQuestions() {
 function openLineModal(title, subtitle, messageText, ev) {
   activeClipText = messageText;
   activeShareEvent = ev || null;
+  $("#btnShareLinePicker").classList.toggle("hidden", !ev);
   $("#lineDlgBody").innerHTML = `
     <div>
       <p class="eyebrow">報名確認與群組推播通知</p>
@@ -730,6 +892,31 @@ document.addEventListener("input", e => {
 });
 
 document.addEventListener("click", async e => {
+  const expBtn = e.target.closest("[data-export-csv]");
+  if (expBtn) {
+    exportEventCsv(expBtn.dataset.exportCsv);
+    return;
+  }
+
+  const cancelBtn = e.target.closest("[data-cancel-reg]");
+  if (cancelBtn) {
+    if (!currentUser || !lineToken) return toast("請先登入 LINE 帳號");
+    const evId = cancelBtn.dataset.cancelReg;
+    const regId = cancelBtn.dataset.regId;
+    const ev = EVT_STATE.events.find(x => x.id === evId);
+    if (!confirm(`確定要取消「${ev ? ev.title : evId}」的報名嗎？`)) return;
+    return withBusy(cancelBtn, "取消報名中…", async () => {
+      try {
+        const r = await api({ action:"cancelEventReg", accessToken:lineToken, eventId:evId, regId });
+        if (!r || !r.ok) return toast((r && r.message) || "取消報名失敗（請確認後端支援取消功能）");
+        await loadEventsData();
+        toast("已取消您的活動報名");
+      } catch (err) {
+        toast("連線失敗，請稍後再試");
+      }
+    });
+  }
+
   const delQ = e.target.closest("[data-bq-del]");
   if (delQ) {
     builderQuestions.splice(+delQ.dataset.bqDel, 1);
@@ -764,8 +951,15 @@ document.addEventListener("click", async e => {
       if (lineToken && isEvtAdmin) {
         try { await api({ action:"pushEventGroup", accessToken:lineToken, eventId:ev.id, eventPageUrl:CONFIG.LIFF_EVENT_URL }); } catch(err){}
       }
-      openLineModal("推播活動至 LINE 群組", "請點選下方「開啟 LINE 群組選擇器推播」選擇要傳送的群組：", msg, ev);
+      openLineModal("推播活動至 LINE 群組", "請點選下方「推播活動卡片至 LINE 群組」選擇要傳送的群組：", msg, ev);
     });
+  }
+});
+
+// 未登入點擊表單時提醒登入
+document.addEventListener("focusin", e => {
+  if (!currentUser && e.target.closest("[data-reg-form]")) {
+    toast("提醒：請先點選「使用 LINE 帳號驗證登入」再送出報名");
   }
 });
 
@@ -773,7 +967,11 @@ document.addEventListener("submit", async e => {
   const regForm = e.target.closest("[data-reg-form]");
   if (!regForm) return;
   e.preventDefault();
-  if (!currentUser || !lineToken) return toast("請先點擊上方「使用 LINE 帳號驗證登入」");
+  if (!currentUser || !lineToken) {
+    toast("請先點擊「使用 LINE 帳號驗證登入」");
+    $("#btnLineLogin").focus();
+    return;
+  }
   const evId = regForm.dataset.regForm;
   const ev = EVT_STATE.events.find(x => x.id === evId);
   if (!ev) return;
@@ -854,10 +1052,10 @@ $("#builderForm").addEventListener("submit", async e => {
   e.preventDefault();
   if (!currentUser || !isEvtAdmin) return toast("僅活動管理員、幹部或總管家可建立活動表單");
   const title = $("#bTitle").value.trim();
-  const date = $("#bDate").value.trim();
+  const date = formatDateTime($("#bDate").value);
   const location = $("#bLocation").value.trim();
   const quota = Number($("#bQuota").value) || 50;
-  const deadline = $("#bDeadline").value;
+  const deadline = formatDate($("#bDeadline").value);
   const description = $("#bDesc").value.trim();
   const autoPush = $("#bAutoPush").checked;
   const targetGroupId = $("#bGroupId").value.trim();
@@ -880,7 +1078,11 @@ $("#builderForm").addEventListener("submit", async e => {
         toast((r && r.message) || "儲存失敗");
         return;
       }
-      const savedEv = r.event || { id:"", title, date, location, quota, deadline, description };
+      const savedEv = {
+        ...(r.event || { id:"", title, date, location, quota, deadline, description }),
+        date: formatDateTime((r.event && r.event.date) || date),
+        deadline: formatDate((r.event && r.event.deadline) || deadline)
+      };
       await loadEventsData();
       document.querySelector('[data-eview="LIST"]').click();
 
@@ -896,7 +1098,7 @@ $("#builderForm").addEventListener("submit", async e => {
           `📝 說明：${savedEv.description}`,
           `👉 點此開啟活動表單報名：${CONFIG.LIFF_EVENT_URL}?event=${encodeURIComponent(savedEv.id)}`
         ].join("\n");
-        openLineModal("活動表單已建立", "請點選下方按鈕將活動推播至 LINE 群組：", msg, savedEv);
+        openLineModal("活動表單已建立", "請點選下方按鈕將活動卡片推播至 LINE 群組：", msg, savedEv);
       } else {
         toast(`已建立活動「${title}」`);
       }
@@ -909,7 +1111,7 @@ $("#builderForm").addEventListener("submit", async e => {
 $("#btnLineLogin").onclick = () => {
   if (!window.liff || !CONFIG.LIFF_ID) return toast("LINE 登入元件載入中，請稍候再試");
   try {
-    liff.login({ redirectUri: location.origin + location.pathname });
+    liff.login({ redirectUri: location.href.split("#")[0] });
   } catch (e) {
     toast("無法啟動 LINE 登入，請重新整理頁面");
   }
@@ -933,13 +1135,20 @@ $("#btnCopyLineText").onclick = async () => {
 $("#btnShareLinePicker").onclick = async () => {
   try {
     if (window.liff && liff.isApiAvailable && liff.isApiAvailable("shareTargetPicker")) {
-      await liff.shareTargetPicker([{ type:"text", text:activeClipText }]);
-      toast("已透過 LINE 群組選擇器完成推播");
+      if (!liff.isLoggedIn()) {
+        liff.login({ redirectUri: location.href.split("#")[0] });
+        return;
+      }
+      const payload = activeShareEvent ? [buildEventFlexMessage(activeShareEvent)] : [{ type:"text", text:activeClipText }];
+      const res = await liff.shareTargetPicker(payload);
+      if (res) toast("已透過 LINE 群組選擇器完成卡片推播");
       return;
     }
-  } catch (e) {}
+  } catch (e) {
+    console.warn("shareTargetPicker fallback:", e);
+  }
   try { await navigator.clipboard.writeText(activeClipText); } catch (e) {}
-  toast("已複製推播訊息（於 LINE 內開啟此頁面即可直接喚起群組選擇器）");
+  toast("已複製推播文字（請於 LINE 內開啟此頁面以傳送互動卡片）");
 };
 
 $("#btnCloseLineDlg").onclick = () => $("#lineDlg").close();
@@ -986,6 +1195,7 @@ function applyEventDeepLink() {
 }
 
 $("#bDeadline").value = taipeiDate();
+$("#bDate").value = `${taipeiDate()}T09:00`;
 renderHeaderBanner();
 renderBuilderQuestions();
 
@@ -1040,10 +1250,13 @@ window.addEventListener("load", async () => {
     return;
   }
   try {
-    // 停用自動外部重導向，防止子路徑無限重整閃退
     await liff.init({ liffId: CONFIG.LIFF_ID, withLoginOnExternalBrowser: false });
     if (liff.isLoggedIn()) {
       lineToken = liff.getAccessToken();
+    } else if (liff.isInClient()) {
+      // 在 LINE App 內開啟時自動完成驗證，無需手動再按一次登入
+      liff.login({ redirectUri: location.href.split("#")[0] });
+      return;
     }
   } catch (e) {
     console.warn("LIFF init skipped:", e);
