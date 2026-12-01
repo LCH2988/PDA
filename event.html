@@ -307,6 +307,7 @@ async function withBusy(btn, busyText, asyncFn) {
   }
 }
 
+let liffReady = false;
 let lineToken = "";
 let currentUser = null;
 let isEvtAdmin = false;
@@ -324,6 +325,19 @@ let builderQuestions = [
   { id:"q_3", label:"無障礙輔具與協助需求（可複選）", type:"multi", options:["無特殊需求","輪椅使用者","助行器／手杖","需志工協助推行"], required:false, isStat:true },
   { id:"q_4", label:"備註或提問", type:"text", options:[], required:false, isStat:false }
 ];
+
+async function ensureLiffInit() {
+  if (liffReady) return true;
+  if (!window.liff || !CONFIG.LIFF_ID) return false;
+  try {
+    await liff.init({ liffId: CONFIG.LIFF_ID, withLoginOnExternalBrowser: false });
+    liffReady = true;
+    return true;
+  } catch (e) {
+    console.error("LIFF init error:", e);
+    return false;
+  }
+}
 
 async function api(payload) {
   if (!CONFIG.GAS_URL) throw new Error("尚未設定後端連線網址");
@@ -387,6 +401,8 @@ async function loadEventsData() {
         renderEventList();
         focusDeepLinkEvent();
         return;
+      } else if (r && !r.ok) {
+        toast(r.message || "會員身分驗證未通過，請重新登入");
       }
     }
     const pubRes = await fetch(CONFIG.GAS_URL + "?action=publicEvents").then(r => r.json());
@@ -1108,13 +1124,39 @@ $("#builderForm").addEventListener("submit", async e => {
   });
 });
 
-$("#btnLineLogin").onclick = () => {
-  if (!window.liff || !CONFIG.LIFF_ID) return toast("LINE 登入元件載入中，請稍候再試");
-  try {
-    liff.login({ redirectUri: location.href.split("#")[0] });
-  } catch (e) {
-    toast("無法啟動 LINE 登入，請重新整理頁面");
-  }
+// 雙軌 LINE 登入（支援手機一般瀏覽器跳轉 LIFF 免密碼，以及電腦版外部瀏覽器 OAuth 驗證）
+$("#btnLineLogin").onclick = async function () {
+  await withBusy(this, "正在連線 LINE 驗證…", async () => {
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const ok = await ensureLiffInit();
+
+    if (isMobile && (!ok || !liff.isInClient())) {
+      const target = new URL(CONFIG.LIFF_EVENT_URL);
+      const evParam = new URLSearchParams(location.search).get("event");
+      if (evParam) target.searchParams.set("event", evParam);
+      window.location.href = target.toString();
+      return;
+    }
+
+    if (!ok) {
+      toast("LINE 登入元件初始化失敗，請確認網路連線或重新整理頁面");
+      return;
+    }
+
+    if (liff.isLoggedIn()) {
+      lineToken = liff.getAccessToken();
+      await loadEventsData();
+      toast("已完成 LINE 會員身分驗證");
+      return;
+    }
+
+    try {
+      liff.login({ redirectUri: CONFIG.EVENT_URL });
+    } catch (e) {
+      console.error("LIFF login error:", e);
+      toast("無法開啟 LINE 登入視窗：" + (e.message || "請檢查網址設定"));
+    }
+  });
 };
 
 $("#btnReloadEvents").onclick = async function () {
@@ -1134,9 +1176,10 @@ $("#btnCopyLineText").onclick = async () => {
 
 $("#btnShareLinePicker").onclick = async () => {
   try {
-    if (window.liff && liff.isApiAvailable && liff.isApiAvailable("shareTargetPicker")) {
+    const ok = await ensureLiffInit();
+    if (ok && liff.isApiAvailable && liff.isApiAvailable("shareTargetPicker")) {
       if (!liff.isLoggedIn()) {
-        liff.login({ redirectUri: location.href.split("#")[0] });
+        liff.login({ redirectUri: CONFIG.EVENT_URL });
         return;
       }
       const payload = activeShareEvent ? [buildEventFlexMessage(activeShareEvent)] : [{ type:"text", text:activeClipText }];
@@ -1221,12 +1264,12 @@ document.addEventListener("click", async e => {
     lineToken = "";
     currentUser = null;
     $("#btnLineLogin").classList.remove("hidden");
-    if (window.liff && CONFIG.LIFF_ID) {
-      try {
-        await liff.init({ liffId: CONFIG.LIFF_ID, withLoginOnExternalBrowser: false });
-        if (liff.isLoggedIn()) { lineToken = liff.getAccessToken(); await loadEventsData(); }
-        else toast("請點選「使用 LINE 帳號驗證登入」");
-      } catch (err) { toast("請點選使用 LINE 帳號驗證登入"); }
+    const ok = await ensureLiffInit();
+    if (ok && liff.isLoggedIn()) {
+      lineToken = liff.getAccessToken();
+      await loadEventsData();
+    } else {
+      toast("請點選「使用 LINE 帳號驗證登入」");
     }
   } else {
     lineToken = next;
@@ -1244,23 +1287,21 @@ window.addEventListener("load", async () => {
     applyEventDeepLink();
     return;
   }
-  if (!window.liff || !CONFIG.LIFF_ID) {
-    await loadEventsData();
-    applyEventDeepLink();
-    return;
-  }
-  try {
-    await liff.init({ liffId: CONFIG.LIFF_ID, withLoginOnExternalBrowser: false });
-    if (liff.isLoggedIn()) {
-      lineToken = liff.getAccessToken();
-    } else if (liff.isInClient()) {
-      // 在 LINE App 內開啟時自動完成驗證，無需手動再按一次登入
-      liff.login({ redirectUri: location.href.split("#")[0] });
-      return;
+
+  const ok = await ensureLiffInit();
+  if (ok) {
+    try {
+      if (liff.isLoggedIn()) {
+        lineToken = liff.getAccessToken();
+      } else if (liff.isInClient()) {
+        liff.login({ redirectUri: location.href.split("#")[0] });
+        return;
+      }
+    } catch (e) {
+      console.warn("LIFF login check skipped:", e);
     }
-  } catch (e) {
-    console.warn("LIFF init skipped:", e);
   }
+
   await loadEventsData();
   applyEventDeepLink();
 });
