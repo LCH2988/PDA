@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
 <title>財務管理系統｜台灣帕金森病友權益促進會</title>
-<meta name="description" content="台灣帕金森病友權益促進會手機版財務管理系統：LINE 與免 LINE 雙軌會員驗證、家屬代辦繳費捐款、電子收據下載、現場拍照報帳、財務後台進帳確認、傳票開立、即時流水帳、銀行對帳與四大財務報表。">
+<meta name="description" content="台灣帕金森病友權益促進會手機版財務管理系統：LINE 與免 LINE 雙軌會員驗證、家屬代辦繳費捐款、電子收據自動生成 PDF 下載、現場拍照報帳、財務後台進帳確認、傳票開立、即時流水帳、銀行對帳與四大財務報表。">
 <script>
   try {
     var p = JSON.parse(localStorage.getItem("tpda_prefs") || "{}");
@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
 <script>
   tailwind.config = { theme: { extend: {
     colors: {
@@ -135,33 +136,29 @@
   #cfmDlg { max-width: 420px; border-radius: 1.5rem; margin: auto; }
   dialog::backdrop { background: rgba(15, 23, 42, 0.75); }
 
-  /* 系統自動生成電子印鑑樣式（四方章擺正 0 度；字體佈滿方章；單位章放大 1.5 倍） */
-  .seal-stamp-sm { width: 64px; height: 64px; display: inline-block; user-select: none; }
-  .seal-stamp-org-sm { width: 66px; height: 66px; display: inline-block; user-select: none; }
-  .seal-stamp-lg { width: 110px; height: 110px; display: inline-block; user-select: none; }
+  /* 系統自動生成電子印鑑樣式 */
+  .seal-stamp-sm { width: 52px; height: 52px; display: inline-block; user-select: none; filter: drop-shadow(0 1px 1px rgba(185, 28, 28, 0.15)); }
+  .seal-stamp-lg { width: 78px; height: 78px; display: inline-block; user-select: none; filter: drop-shadow(0 1px 2px rgba(185, 28, 28, 0.18)); }
 
-  /* 正式橫式電子收據專用紙張外框（A4 一半＝A5 橫式 194mm × 132mm 精準規格） */
+  /* 正式橫式電子收據專用紙張外框（古典雙線防偽設計） */
   .official-receipt-paper {
-    width: 194mm;
-    max-width: 100%;
-    margin: 0 auto;
     background-color: #FFFEFA;
     background-image:
       radial-gradient(circle at 50% 45%, rgba(217, 119, 6, 0.035) 0%, rgba(255, 254, 250, 0) 68%),
       repeating-linear-gradient(45deg, rgba(27, 54, 93, 0.014) 0px, rgba(27, 54, 93, 0.014) 1px, transparent 1px, transparent 14px);
-    border: 2.5px solid #1B365D;
-    padding: 4px;
+    border: 3px solid #1B365D;
+    padding: 6px;
     position: relative;
     overflow: hidden;
-    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
   .official-receipt-inner {
-    border: 1.2px solid #B45309;
+    border: 1.5px solid #B45309;
     position: relative;
-    padding: 11px 16px 10px;
-    background: rgba(255, 255, 255, 0.76);
+    padding: 20px 24px 16px;
+    background: rgba(255, 255, 255, 0.72);
   }
   .receipt-watermark {
     position: absolute;
@@ -200,18 +197,16 @@
     color: #ffffff;
     font-weight: 700;
     text-align: center;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.08em;
     border: 1px solid #334E78;
-    padding: 5px 8px;
+    padding: 9px 10px;
     white-space: nowrap;
-    font-size: 13.5px;
   }
   .receipt-table td {
     border: 1px solid #94A3B8;
-    padding: 5px 10px;
+    padding: 9px 12px;
     color: #1A202C;
     vertical-align: middle;
-    font-size: 13.5px;
   }
   .receipt-chk-on {
     display: inline-flex;
@@ -251,7 +246,7 @@
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
   @media print {
-    @page { size: A4 portrait; margin: 8mm; }
+    @page { size: A4 landscape; margin: 8mm; }
     * {
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
@@ -261,12 +256,9 @@
       color: initial !important;
       border-color: initial !important;
     }
-    body * { visibility: hidden; }
-    #docDlg, #docDlg * { visibility: visible; }
+    #mobileFrame, #toast, #cfmDlg { display: none !important; }
     #docDlg {
-      position: absolute;
-      left: 0;
-      top: 0;
+      position: static;
       width: 100%;
       max-width: 100%;
       max-height: none;
@@ -400,9 +392,24 @@
          分頁 2：回報會費繳納或愛心捐款（含家屬代辦） (PAY_REPORT)
          ========================================================================= -->
     <section id="view-PAY_REPORT" class="hidden space-y-4">
+      <!-- 協會官方匯款帳戶資訊卡 -->
+      <div class="card p-4 space-y-2 bg-cream" style="--c:#1B365D">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-base font-black text-navy">🏦 協會官方匯款帳戶</h3>
+          <button type="button" id="btnCopyBankAcct" class="px-3 py-1.5 rounded-xl bg-navy text-white font-black text-xs shadow">
+            📋 複製帳號
+          </button>
+        </div>
+        <div class="text-xs text-slate-800 space-y-1 bg-white p-3 rounded-xl border border-slate-200">
+          <p><strong>戶　名：</strong><span id="dispBankHolder">社團法人台灣帕金森病友權益促進會</span></p>
+          <p><strong>銀　行：</strong><span id="dispBankName">第一銀行 三重埔分行（銀行代碼 007）</span></p>
+          <p><strong>帳　號：</strong><strong id="dispBankAccount" class="text-base text-sundark tracking-wider font-mono">211-1015-0402</strong></p>
+        </div>
+      </div>
+
       <div class="card p-5" style="--c:#B45309">
         <h2 class="text-lg font-black text-navy">➕ 回報會費繳納／愛心捐款</h2>
-        <p class="text-xs text-slate-600 mt-1">送出後待財務部核對銀行帳戶確認進帳，即可自動產生數位套印之「電子收據」。</p>
+        <p class="text-xs text-slate-600 mt-1">匯款後請填寫下方資料，待財務部核對進帳，系統將自動產生並提供「電子收據 PDF」下載與列印。</p>
 
         <form id="payForm" class="mt-4 space-y-3">
           <!-- 家屬／秘書處代辦切換卡片 -->
@@ -522,7 +529,7 @@
           </div>
 
           <div class="rounded-2xl border-2 border-dashed border-amber-700 bg-amber-50/40 p-4 space-y-2.5">
-            <p class="font-black text-navy text-sm">📎 上傳支出憑證照片或 PDF（必填）</p>
+            <p class="font-black text-navy text-sm">📎 上傳支出憑證照片或 PDF（必填，照片自動壓縮）</p>
             <div class="grid grid-cols-2 gap-2">
               <label class="btn btn-sun !min-h-[50px] !text-xs cursor-pointer shadow">
                 📷 現場拍發票
@@ -537,7 +544,7 @@
               <img id="voucherThumb" src="" alt="憑證預覽" class="w-16 h-16 object-cover rounded-lg border border-slate-400 shrink-0">
               <div class="min-w-0">
                 <p id="voucherFileName" class="font-black text-navy text-xs truncate"></p>
-                <p class="text-xs text-emerald-800 font-bold">✅ 已備妥憑證檔案</p>
+                <p id="voucherFileHint" class="text-xs text-emerald-800 font-bold">✅ 已備妥憑證檔案</p>
               </div>
             </div>
           </div>
@@ -616,7 +623,7 @@
         </div>
         <div>
           <label class="block font-bold text-xs text-slate-700 mb-1">銀行帳戶名稱 *</label>
-          <input id="recBankName" type="text" class="fld" value="協會主要銀行存款專戶" required>
+          <input id="recBankName" type="text" class="fld" value="第一銀行 三重埔分行(007) 211-1015-0402" required>
         </div>
         <div>
           <label class="block font-bold text-xs text-slate-700 mb-1">銀行存摺／網銀實際餘額（NT$）*</label>
@@ -777,8 +784,10 @@
 <dialog id="docDlg" aria-labelledby="docDlgTitle">
   <div id="docContent"></div>
   <div id="docDlgActions" class="mt-4 flex flex-wrap justify-end gap-2.5 no-print border-t-2 border-slate-200 pt-3">
-    <button type="button" id="btnCopyVerifyUrl" class="hidden btn btn-pine flex-1">🔗 複製查驗連結</button>
-    <button type="button" id="btnPrintDoc" class="btn btn-sun flex-1">🖨️ 列印／另存 PDF</button>
+    <button type="button" id="btnDownloadReceiptPdf" class="hidden btn btn-pine flex-1">📥 下載 PDF 存檔</button>
+    <button type="button" id="btnPreviewReceiptPdf" class="hidden btn btn-navy flex-1">👁️ 瀏覽 PDF</button>
+    <button type="button" id="btnCopyVerifyUrl" class="hidden btn btn-light flex-1">🔗 複製查驗連結</button>
+    <button type="button" id="btnPrintDoc" class="btn btn-sun flex-1">🖨️ 列印</button>
     <button type="button" id="btnCloseDoc" class="btn btn-light flex-1">關閉</button>
   </div>
 </dialog>
@@ -799,20 +808,22 @@
 </div>
 
 <script>
-// 統一正式環境設定（已同步最新部署 /exec 網址與台灣帕金森病友權益促進會正式資訊）
+// 統一正式環境設定（已同步最新部署 /exec 網址與協會正式銀行帳戶資訊）
 const CONFIG = {
   GAS_URL: "https://script.google.com/macros/s/AKfycbwF0zApp4GeH0--6vMJYYkY0z24EPOT4tZU-QM7HGrmklv-szT_cEBbmZZHFj6M0HNuQQ/exec",
   LIFF_ID: "2009456572-EflpADae",
   HOME_URL: "https://tpda.org.tw/index.html",
-  ORG_NAME: "台灣帕金森病友權益促進會",
-  ORG_REG_NO: "台內團字第1080027359號",
-  ORG_COURT_NO: "108法登社字第000043號",
+  ORG_NAME: "社團法人台灣帕金森病友權益促進會",
+  ORG_REG_NO: "",
   ORG_TAX_ID: "85202581",
-  ORG_ADDRESS: "新北市三重區中正北路518號8樓",
-  ORG_EMAIL: "tpdaorgtw@gmail.com",
+  ORG_ADDRESS: "",
   ORG_PHONE: "",
-  ORG_BANK: "第一銀行(007)三重埔分行 21110-150402",
-  ORG_LOVE_CODE: "8730"
+  ORG_LOVE_CODE: "8730",
+  BANK_HOLDER: "社團法人台灣帕金森病友權益促進會",
+  BANK_NAME: "第一銀行",
+  BANK_BRANCH: "三重埔分行(007)",
+  BANK_ACCOUNT: "211-1015-0402",
+  BANK_INFO_TEXT: "第一銀行 三重埔分行(007)｜帳號：211-1015-0402｜戶名：社團法人台灣帕金森病友權益促進會"
 };
 
 const $ = s => document.querySelector(s);
@@ -859,7 +870,7 @@ function fmtDateTime(val) {
   return `${map.year}-${map.month}-${map.day} ${hh}:${map.minute}`;
 }
 
-/* ---------- 國字大寫金額引擎（支援至仟萬 8 位數，超大額自動安全轉換） ---------- */
+/* ---------- 國字大寫金額引擎 ---------- */
 function numberToChineseUpper(num) {
   const digits = ["零", "壹", "貳", "參", "肆", "伍", "陸", "柒", "捌", "玖"];
   const smallUnits = ["", "拾", "佰", "仟"];
@@ -901,12 +912,51 @@ function numberToChineseUpper(num) {
 }
 
 function buildAmountBoxesHtml(amount) {
+  const digits = ["零", "壹", "貳", "參", "肆", "伍", "陸", "柒", "捌", "玖"];
+  const units = ["仟", "佰", "拾", "萬", "仟", "佰", "拾", "圓"];
   const n = Math.max(0, Math.floor(Number(amount) || 0));
-  const upperText = numberToChineseUpper(n);
+  const rawStr = String(n);
+
+  if (rawStr.length > 8) {
+    return `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="font-serif font-black text-base text-navy tracking-wider">新台幣 ${esc(numberToChineseUpper(n))}</span>
+        <span class="px-2.5 py-1 rounded bg-slate-100 border border-slate-300 font-black text-xs text-navy">小寫：${fmtMoney(n)}</span>
+      </div>`;
+  }
+
+  const str = rawStr.padStart(8, " ");
+  let started = false;
+  const cells = str.split("").map((ch, idx) => {
+    const unit = units[idx];
+    const isWanBoundary = idx === 3;
+    const rightBorder = isWanBoundary ? "border-r-2 border-r-navy" : "border-r border-r-slate-400";
+    if (ch === " " && !started) {
+      return `
+        <td class="border-y border-l border-slate-400 w-7 h-8 text-center font-serif font-black text-amber-600/80 text-sm bg-amber-50/30">✳</td>
+        <td class="border-y border-l border-slate-300 ${rightBorder} w-5 h-8 text-center font-bold text-slate-500 text-[11px] bg-slate-50">${unit}</td>`;
+    }
+    started = true;
+    const dChar = digits[Number(ch)] || "零";
+    return `
+      <td class="border-y border-l border-slate-400 w-7 h-8 text-center font-serif font-black text-navy text-sm bg-white">${dChar}</td>
+      <td class="border-y border-l border-slate-300 ${rightBorder} w-5 h-8 text-center font-bold text-slate-700 text-[11px] bg-slate-50">${unit}</td>`;
+  }).join("");
+
   return `
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <span class="font-serif font-black text-base text-navy tracking-[0.14em]">新台幣 ${esc(upperText)}</span>
-      <span class="px-2.5 py-0.5 rounded bg-navy/5 border border-navy/25 font-black text-sm text-navy tracking-wide shrink-0">${fmtMoney(n)}</span>
+      <div class="inline-flex items-center gap-1.5">
+        <table class="border-collapse border-2 border-navy shadow-sm">
+          <tr>
+            ${cells}
+            <td class="border border-slate-400 px-1.5 h-8 text-center font-serif font-black text-navy text-xs bg-amber-50/70">整</td>
+          </tr>
+        </table>
+      </div>
+      <div class="px-2.5 py-1 rounded-md bg-navy/5 border border-navy/20 text-right shrink-0">
+        <span class="text-[10px] font-bold text-slate-500 block leading-none">阿拉伯數字小寫</span>
+        <strong class="text-sm font-black text-navy tracking-wide">${fmtMoney(n)}</strong>
+      </div>
     </div>`;
 }
 
@@ -984,7 +1034,7 @@ const PDF_ICON_URI = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<
 
 const DEFAULT_ACCOUNTS_CLIENT = [
   { code:"1101", name:"現金及零用金", type:"資產", parentGroup:"流動資產", receiptKind:"", enabled:"啟用", note:"協會零用金與庫存現金" },
-  { code:"1102", name:"銀行存款", type:"資產", parentGroup:"流動資產", receiptKind:"", enabled:"啟用", note:"協會主要銀行帳戶存款" },
+  { code:"1102", name:"銀行存款", type:"資產", parentGroup:"流動資產", receiptKind:"", enabled:"啟用", note:"第一銀行三重埔分行主要帳戶" },
   { code:"1103", name:"郵政劃撥存款", type:"資產", parentGroup:"流動資產", receiptKind:"", enabled:"啟用", note:"郵局劃撥專戶存款" },
   { code:"1301", name:"固定資產－辦公及輔具設備", type:"資產", parentGroup:"固定資產", receiptKind:"", enabled:"啟用", note:"辦公器材與病友輔具" },
   { code:"2101", name:"應付費用及代收款", type:"負債", parentGroup:"流動負債", receiptKind:"", enabled:"啟用", note:"已核准待撥付或暫收款項" },
@@ -1012,6 +1062,7 @@ let isFinAdmin = false;
 let incomeFilter = "ALL";
 let uploadedVoucher = { base64:"", name:"", mime:"" };
 let currentVerifyUrl = "";
+let currentReceiptItem = null;
 
 function getAuthPayload() {
   return lineToken ? { accessToken: lineToken } : (sessionToken ? { sessionToken: sessionToken } : {});
@@ -1027,7 +1078,7 @@ const STATE = {
   reconciles: [],
   openingBankBalance: 0,
   openingCashBalance: 0,
-  bankAccountInfo: ""
+  bankAccountInfo: CONFIG.BANK_INFO_TEXT
 };
 
 async function api(payload) {
@@ -1037,7 +1088,13 @@ async function api(payload) {
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify(payload)
   });
-  return await r.json();
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const txt = await r.text();
+  try {
+    return JSON.parse(txt);
+  } catch (e) {
+    throw new Error("後端回傳格式異常");
+  }
 }
 
 async function loadFinanceData() {
@@ -1067,7 +1124,7 @@ async function loadFinanceData() {
     STATE.reconciles = r.reconciles || [];
     STATE.openingBankBalance = Number(r.openingBankBalance) || 0;
     STATE.openingCashBalance = Number(r.openingCashBalance) || 0;
-    STATE.bankAccountInfo = r.bankAccountInfo || "";
+    STATE.bankAccountInfo = r.bankAccountInfo || CONFIG.BANK_INFO_TEXT;
     $("#loginControlsWrap").classList.add("hidden");
     $("#btnSwitchAccount").classList.remove("hidden");
     renderDashboard();
@@ -1113,6 +1170,8 @@ function switchView(target) {
     admBtn.classList.toggle("ring-white", isAdminView);
   }
   window.scrollTo({ top: 0, behavior: "smooth" });
+  if (target === "ADMIN_INCOME") renderAdminIncomes();
+  if (target === "ADMIN_EXPENSE") renderAdminExpenses();
   if (target === "ADMIN_CASHBOOK") renderCashbook();
   if (target === "ADMIN_RECONCILE") renderReconcileView();
   if (target === "ADMIN_REPORTS") renderFinancialReportPreview();
@@ -1164,19 +1223,74 @@ function openAdminDrawer() {
           <span>⚙️ 6. 基礎設定（電子印鑑／科目／預算／資產）</span>
           <i class="fa-solid fa-chevron-right"></i>
         </button>
+        <button type="button" onclick="$('#docDlg').close();"
+          class="btn btn-light w-full mt-2 !border-slate-400 text-slate-700">
+          ✖ 關閉選單
+        </button>
       </div>
     </div>`;
   $("#docDlgActions").classList.add("hidden");
   $("#docDlg").showModal();
 }
 
-function showDocModal(innerHtml, printable = true, verifyUrl = "") {
+function showDocModal(innerHtml, printable = true, verifyUrl = "", receiptItem = null) {
   currentVerifyUrl = verifyUrl || "";
+  currentReceiptItem = receiptItem || null;
   $("#docContent").innerHTML = innerHtml;
   $("#docDlgActions").classList.remove("hidden");
   $("#btnPrintDoc").classList.toggle("hidden", !printable);
   $("#btnCopyVerifyUrl").classList.toggle("hidden", !currentVerifyUrl);
+  $("#btnDownloadReceiptPdf").classList.toggle("hidden", !currentReceiptItem);
+  $("#btnPreviewReceiptPdf").classList.toggle("hidden", !currentReceiptItem);
   $("#docDlg").showModal();
+}
+
+/* ---------- 收據直接生成 PDF 與自動命名存檔引擎 ---------- */
+function buildReceiptPdfFilename(item) {
+  const dt = fmtDate(item.receiptDate || item.payDate) || taipeiDate();
+  const safeName = String(item.name || "會員").replace(/[\\/:*?"<>|\s]+/g, "");
+  const safeNo = String(item.receiptNo || item.id || "REC").replace(/[\\/:*?"<>|\s]+/g, "");
+  return `TPDA電子收據_${safeNo}_${safeName}_${dt}.pdf`;
+}
+
+async function generateReceiptPdf(mode = "download") {
+  if (!currentReceiptItem) return toast("找不到收據資料");
+  const target = $("#receiptPrintablePaper");
+  if (!target) return toast("收據版面尚未就緒");
+
+  const filename = buildReceiptPdfFilename(currentReceiptItem);
+
+  if (typeof window.html2pdf !== "function") {
+    toast("PDF 產生元件尚未就緒，改為開啟列印／另存 PDF 視窗");
+    window.print();
+    return;
+  }
+
+  const opt = {
+    margin: [6, 6, 6, 6],
+    filename: filename,
+    image: { type: "jpeg", quality: 0.98 },
+    html2canvas: {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: "#FFFEFA",
+      logging: false
+    },
+    jsPDF: { unit: "mm", format: "a4", orientation: "landscape" }
+  };
+
+  try {
+    if (mode === "preview") {
+      const blobUrl = await window.html2pdf().set(opt).from(target).outputPdf("bloburl");
+      window.open(blobUrl, "_blank", "noopener,noreferrer");
+      toast("已在新視窗開啟電子收據 PDF 預覽");
+    } else {
+      await window.html2pdf().set(opt).from(target).save();
+      toast(`已生成並自動存檔：${filename}`);
+    }
+  } catch (err) {
+    toast("PDF 產生失敗，請改用「列印」功能另存為 PDF");
+  }
 }
 
 /* ---------- 協會品牌盾牌與守護雙手會徽 SVG ---------- */
@@ -1191,57 +1305,44 @@ function buildTpdaEmblemSvg(size = 44) {
     </svg>`;
 }
 
-/* ---------- 系統自動生成滿版四方擺正向量電子印章 ---------- */
+/* ---------- 系統自動生成傳統直排向量電子印章 ---------- */
 function buildAutoOrgSealSvg(sizeClass = "seal-stamp-lg") {
-  // 傳統直立式由右至左排列（右欄：台灣帕金｜中欄：森病友權｜左欄：益促進會），字體佈滿方章、擺正 0 度
-  const cols = [
-    { x: 90, chars: ["台", "灣", "帕", "金"] },
-    { x: 58, chars: ["森", "病", "友", "權"] },
-    { x: 26, chars: ["益", "促", "進", "會"] }
-  ];
-  const ys = [29, 52.5, 76, 99.5];
-  const texts = cols.map(c =>
-    c.chars.map((ch, i) =>
-      `<text x="${c.x}" y="${ys[i]}" text-anchor="middle" font-family="'Noto Serif TC','BiauKai',serif" font-size="24.5" font-weight="900" fill="#B91C1C">${ch}</text>`
-    ).join("")
-  ).join("");
   return `
-    <svg class="${sizeClass}" viewBox="0 0 116 116" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="台灣帕金森病友權益促進會圖記">
-      <rect x="2.5" y="2.5" width="111" height="111" rx="3" fill="rgba(185,28,28,0.03)" stroke="#B91C1C" stroke-width="4"/>
-      <rect x="7.5" y="7.5" width="101" height="101" rx="1.5" fill="none" stroke="#B91C1C" stroke-width="1.1"/>
-      ${texts}
+    <svg class="${sizeClass}" viewBox="0 0 116 116" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="社團法人台灣帕金森病友權益促進會圖記">
+      <g transform="rotate(-1.5 58 58)">
+        <rect x="4" y="4" width="108" height="108" rx="5" fill="rgba(185,28,28,0.035)" stroke="#B91C1C" stroke-width="4.2"/>
+        <rect x="10" y="10" width="96" height="96" rx="2" fill="none" stroke="#B91C1C" stroke-width="1.2"/>
+        <text x="58" y="34" text-anchor="middle" font-family="'Noto Serif TC','BiauKai',serif" font-size="18" font-weight="900" fill="#B91C1C" letter-spacing="2.5">台灣帕金</text>
+        <text x="58" y="63" text-anchor="middle" font-family="'Noto Serif TC','BiauKai',serif" font-size="18" font-weight="900" fill="#B91C1C" letter-spacing="2.5">森病友權</text>
+        <text x="58" y="92" text-anchor="middle" font-family="'Noto Serif TC','BiauKai',serif" font-size="18" font-weight="900" fill="#B91C1C" letter-spacing="2.5">益促進會</text>
+      </g>
     </svg>`;
 }
 
-// 擺正四方姓名章（2x2 滿版字體佈滿方章，僅顯示姓名、不帶職稱）
-function buildTraditionalNameSealSvg(name, sizeClass = "seal-stamp-sm") {
-  const raw = String(name || "").trim();
-  const chars = raw ? raw.split("") : [];
-  let grid = [];
-  if (chars.length === 1) {
-    grid = [chars[0], "之", "印", "章"];
-  } else if (chars.length === 2) {
-    grid = [chars[0], chars[1], "之", "印"];
-  } else if (chars.length === 3) {
-    grid = [chars[0], chars[1], chars[2], "印"];
-  } else if (chars.length >= 4) {
-    grid = chars.slice(0, 4);
-  }
-  // 2x2 傳統由右至左、由上至下：右欄 [0],[1]；左欄 [2],[3]
-  const pos = [
-    { x: 60, y: 37 },
-    { x: 60, y: 73 },
-    { x: 24, y: 37 },
-    { x: 24, y: 73 }
-  ];
-  const inner = grid.map((ch, i) =>
-    `<text x="${pos[i].x}" y="${pos[i].y}" text-anchor="middle" font-family="'Noto Serif TC','BiauKai',serif" font-size="34" font-weight="900" fill="#B91C1C">${esc(ch)}</text>`
-  ).join("");
+function buildTraditionalSquareSealSvg(title, name, sizeClass = "seal-stamp-sm", tiltDeg = 0) {
+  const tChars = String(title || "經辦").split("");
+  const nChars = String(name || "王嬌娥").split("");
+
+  const renderCol = (chars, xPos) => {
+    if (chars.length === 2) {
+      return `
+        <text x="${xPos}" y="35" text-anchor="middle" font-family="'Noto Serif TC','BiauKai',serif" font-size="20.5" font-weight="900" fill="#B91C1C">${esc(chars[0])}</text>
+        <text x="${xPos}" y="66" text-anchor="middle" font-family="'Noto Serif TC','BiauKai',serif" font-size="20.5" font-weight="900" fill="#B91C1C">${esc(chars[1])}</text>`;
+    }
+    return `
+      <text x="${xPos}" y="27" text-anchor="middle" font-family="'Noto Serif TC','BiauKai',serif" font-size="18" font-weight="900" fill="#B91C1C">${esc(chars[0] || "")}</text>
+      <text x="${xPos}" y="49" text-anchor="middle" font-family="'Noto Serif TC','BiauKai',serif" font-size="18" font-weight="900" fill="#B91C1C">${esc(chars[1] || "")}</text>
+      <text x="${xPos}" y="71" text-anchor="middle" font-family="'Noto Serif TC','BiauKai',serif" font-size="18" font-weight="900" fill="#B91C1C">${esc(chars[2] || "")}</text>`;
+  };
+
   return `
-    <svg class="${sizeClass}" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(raw || '簽章')}四方印章">
-      <rect x="2.5" y="2.5" width="79" height="79" rx="3" fill="rgba(185,28,28,0.03)" stroke="#B91C1C" stroke-width="3.4"/>
-      <rect x="6.5" y="6.5" width="71" height="71" rx="1.5" fill="none" stroke="#B91C1C" stroke-width="0.9" opacity="0.6"/>
-      ${inner}
+    <svg class="${sizeClass}" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(title)}${esc(name)}印鑑章">
+      <g transform="rotate(${tiltDeg} 42 42)">
+        <rect x="4" y="4" width="76" height="76" rx="4" fill="rgba(185,28,28,0.035)" stroke="#B91C1C" stroke-width="3.2"/>
+        <rect x="8.5" y="8.5" width="67" height="67" rx="2" fill="none" stroke="#B91C1C" stroke-width="0.9" opacity="0.65"/>
+        ${renderCol(tChars, 58)}
+        ${renderCol(nChars, 26)}
+      </g>
     </svg>`;
 }
 
@@ -1250,10 +1351,10 @@ function renderOrgSealHtml() {
 }
 
 function renderPersonSealHtml(roleType, customName) {
-  if (roleType === "chair") return buildTraditionalNameSealSvg("劉正玄");
-  if (roleType === "acc") return buildTraditionalNameSealSvg("蕭秀定");
-  if (roleType === "cashier") return buildTraditionalNameSealSvg("李幸容");
-  return buildTraditionalNameSealSvg(customName || "王嬌娥");
+  if (roleType === "chair") return buildTraditionalSquareSealSvg("理事長", "劉正玄", "seal-stamp-sm", -1.2);
+  if (roleType === "acc") return buildTraditionalSquareSealSvg("會計", "蕭秀定", "seal-stamp-sm", 1.1);
+  if (roleType === "cashier") return buildTraditionalSquareSealSvg("出納", "李幸容", "seal-stamp-sm", -0.8);
+  return buildTraditionalSquareSealSvg("經辦", customName || "王嬌娥", "seal-stamp-sm", 1.4);
 }
 
 function renderSignFooterHtml() {
@@ -1261,7 +1362,7 @@ function renderSignFooterHtml() {
     <div class="mt-4 pt-3 border-t border-slate-300 grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs font-bold items-center">
       <div class="border border-navy rounded-xl p-2 flex flex-col items-center justify-center bg-red-50/20">
         <span class="text-[11px] text-slate-600 mb-1">協會圖記</span>
-        ${buildAutoOrgSealSvg("seal-stamp-org-sm")}
+        ${buildAutoOrgSealSvg("seal-stamp-sm")}
       </div>
       <div class="border border-navy rounded-xl p-2 flex flex-col items-center justify-center">
         <span class="text-[11px] text-slate-600 mb-1">理事長</span>
@@ -1306,16 +1407,17 @@ function syncAccountSelects() {
   }
 }
 
-/* ---------- 個人紀錄比對輔助（優先以會員編號與 UID 比對，避免同名同姓誤顯） ---------- */
+/* ---------- 個人紀錄比對輔助（含家屬代辦識別） ---------- */
 function isRecordOwnedByCurrentUser(rec) {
   if (!currentUser || !rec) return false;
-  if (currentUser.memberNo && rec.memberNo) {
-    return rec.memberNo === currentUser.memberNo;
-  }
-  if (currentUser.uid && rec.uid) {
-    return rec.uid === currentUser.uid;
-  }
+  if (currentUser.memberNo && rec.memberNo && rec.memberNo === currentUser.memberNo) return true;
+  if (currentUser.uid && rec.uid && rec.uid === currentUser.uid) return true;
   return rec.name === currentUser.name;
+}
+
+function isProxySubmittedByCurrentUser(rec) {
+  if (!currentUser || !rec) return false;
+  return String(rec.note || "").includes(`[家屬 ${currentUser.name} 代辦`);
 }
 
 /* ---------- 主畫面渲染 ---------- */
@@ -1350,16 +1452,16 @@ function renderDashboard() {
   $("#userBannerTitle").textContent = `${currentUser.name}（${currentUser.memberNo}）`;
   $("#userBannerSub").textContent = isFinAdmin
     ? `${currentUser.group}｜已解鎖底部「財務後台」全功能管理權限。`
-    : `${currentUser.group}（${loginTag}）｜可查詢電子收據或幫家人代辦匯款。`;
+    : `${currentUser.group}（${loginTag}）｜可瀏覽、列印或下載電子收據 PDF。`;
 
-  const myInc = STATE.incomes.filter(isRecordOwnedByCurrentUser);
+  const myInc = STATE.incomes.filter(x => isRecordOwnedByCurrentUser(x) && !isProxySubmittedByCurrentUser(x));
   const verifiedFee = myInc
     .filter(x => (x.category === "常年會費" || x.category === "入會費") && x.bankVerified === "已確認進帳")
     .reduce((s, x) => s + Number(x.amount || 0), 0);
   const verifiedDon = myInc
     .filter(x => x.category.indexOf("捐款") >= 0 && x.bankVerified === "已確認進帳")
     .reduce((s, x) => s + Number(x.amount || 0), 0);
-  const myReceipts = myInc.filter(x => x.receiptNo).length;
+  const myReceipts = STATE.incomes.filter(x => (isRecordOwnedByCurrentUser(x) || isProxySubmittedByCurrentUser(x)) && x.receiptNo).length;
   const isQualified = (STATE.personalStatus && STATE.personalStatus.isQualified) || verifiedFee > 0 || currentUser.isFeeActive;
 
   $("#kpiQual").textContent = isQualified ? "✅ 有效會員" : "⏳ 待繳會費";
@@ -1370,19 +1472,19 @@ function renderDashboard() {
   renderMyIncomes();
   renderMyExpenses();
   if (isFinAdmin) {
-    renderAdminIncomes();
-    renderAdminExpenses();
-    renderCashbook();
-    renderReconcileView();
-    renderSettingsView();
-    renderFinancialReportPreview();
+    if (!$("#view-ADMIN_INCOME").classList.contains("hidden")) renderAdminIncomes();
+    if (!$("#view-ADMIN_EXPENSE").classList.contains("hidden")) renderAdminExpenses();
+    if (!$("#view-ADMIN_CASHBOOK").classList.contains("hidden")) renderCashbook();
+    if (!$("#view-ADMIN_RECONCILE").classList.contains("hidden")) renderReconcileView();
+    if (!$("#view-ADMIN_SETTINGS").classList.contains("hidden")) renderSettingsView();
+    if (!$("#view-ADMIN_REPORTS").classList.contains("hidden")) renderFinancialReportPreview();
   }
 }
 
 function renderMyIncomes() {
   const box = $("#myIncomeList");
   if (!currentUser) return;
-  let list = STATE.incomes.filter(isRecordOwnedByCurrentUser);
+  let list = STATE.incomes.filter(x => isRecordOwnedByCurrentUser(x) || isProxySubmittedByCurrentUser(x));
   if (incomeFilter === "FEE") list = list.filter(x => x.category === "常年會費" || x.category === "入會費");
   if (incomeFilter === "DONATION") list = list.filter(x => x.category.indexOf("捐款") >= 0);
 
@@ -1412,9 +1514,12 @@ function renderMyIncomes() {
         </div>
 
         <div class="pt-1 space-y-2">
-          ${item.receiptPdfUrl ? `<a href="${esc(item.receiptPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-pine w-full !min-h-[48px] !text-sm">📄 開啟官方收據 PDF（可轉傳 LINE）</a>` : ""}
+          ${item.receiptPdfUrl ? `<a href="${esc(item.receiptPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-pine w-full !min-h-[48px] !text-sm">📄 開啟雲端官方收據 PDF</a>` : ""}
           ${hasReceipt
-            ? `<button type="button" class="btn btn-navy w-full !min-h-[48px] !text-sm" data-print-receipt="${esc(item.id)}">🧾 預覽／列印正式電子收據</button>`
+            ? `<div class="grid grid-cols-2 gap-2">
+                <button type="button" class="btn btn-navy !min-h-[48px] !text-xs" data-print-receipt="${esc(item.id)}">👁️ 瀏覽／列印收據</button>
+                <button type="button" class="btn btn-sun !min-h-[48px] !text-xs" data-dl-receipt-pdf="${esc(item.id)}">📥 下載 PDF 存檔</button>
+              </div>`
             : `<button type="button" class="btn btn-light w-full !min-h-[46px] !text-xs" disabled>🔒 待財務確認進帳後開立收據</button>`}
         </div>
       </article>`;
@@ -1487,12 +1592,13 @@ function renderAdminIncomes() {
             ? `<button type="button" class="btn btn-pine w-full !min-h-[50px] !text-sm" data-adm-verify-inc="${esc(item.id)}">① 🏦 確認金額已進帳</button>`
             : ""}
           ${isVerified && !hasReceipt
-            ? `<button type="button" class="btn btn-sun w-full !min-h-[50px] !text-sm" data-adm-issue-rcpt="${esc(item.id)}">② 🧾 開立電子${esc(item.receiptType)}</button>`
+            ? `<button type="button" class="btn btn-sun w-full !min-h-[50px] !text-sm" data-adm-issue-rcpt="${esc(item.id)}">② 🧾 開立電子${esc(item.receiptType)}並存 PDF</button>`
             : ""}
           ${hasReceipt ? `
             <div class="grid grid-cols-2 gap-2">
-              <button type="button" class="btn btn-navy !min-h-[48px] !text-xs" data-print-receipt="${esc(item.id)}">🖨️ 正式收據預覽</button>
-              ${item.receiptPdfUrl ? `<a href="${esc(item.receiptPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-pine !min-h-[48px] !text-xs">📄 官方 PDF</a>` : ""}
+              <button type="button" class="btn btn-navy !min-h-[48px] !text-xs" data-print-receipt="${esc(item.id)}">👁️ 預覽／列印</button>
+              <button type="button" class="btn btn-sun !min-h-[48px] !text-xs" data-dl-receipt-pdf="${esc(item.id)}">📥 下載 PDF</button>
+              ${item.receiptPdfUrl ? `<a href="${esc(item.receiptPdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-pine col-span-2 !min-h-[46px] !text-xs">📄 開啟雲端官方 PDF</a>` : ""}
             </div>` : ""}
         </div>
       </article>`;
@@ -1684,7 +1790,7 @@ function renderReconcileView() {
 
 /* ---------- 基礎設定渲染 ---------- */
 function renderSettingsView() {
-  if ($("#autoSealPreview-org")) $("#autoSealPreview-org").innerHTML = buildAutoOrgSealSvg("seal-stamp-org-sm");
+  if ($("#autoSealPreview-org")) $("#autoSealPreview-org").innerHTML = buildAutoOrgSealSvg("seal-stamp-sm");
   if ($("#autoSealPreview-chair")) $("#autoSealPreview-chair").innerHTML = renderPersonSealHtml("chair");
   if ($("#autoSealPreview-acc")) $("#autoSealPreview-acc").innerHTML = renderPersonSealHtml("acc");
   if ($("#autoSealPreview-cashier")) $("#autoSealPreview-cashier").innerHTML = renderPersonSealHtml("cashier");
@@ -1692,7 +1798,7 @@ function renderSettingsView() {
 
   $("#setOpeningBank").value = STATE.openingBankBalance || 0;
   $("#setOpeningCash").value = STATE.openingCashBalance || 0;
-  $("#setBankInfo").value = STATE.bankAccountInfo || "";
+  $("#setBankInfo").value = STATE.bankAccountInfo || CONFIG.BANK_INFO_TEXT;
 
   $("#accountsCardList").innerHTML = STATE.accounts.map(a => `
     <div class="p-3 rounded-xl bg-cream border border-slate-200 flex items-center justify-between text-xs">
@@ -1798,7 +1904,7 @@ function buildFinancialReportHtml() {
         <div class="text-center border-b-2 border-navy pb-3"><p class="text-xs font-bold text-slate-600">${esc(CONFIG.ORG_NAME)}</p><h2 id="docDlgTitle" class="text-xl font-black text-navy mt-1">資產負債平衡表</h2><p class="text-xs font-bold text-slate-700 mt-1">基準日：${esc(fmtRocDate(taipeiDate()))}</p></div>
         <table class="w-full mt-3 border-collapse border-2 border-navy text-xs"><tbody>
           <tr><td class="border border-navy p-2 font-bold">1101 現金及零用金</td><td class="border border-navy p-2 text-right">${fmtMoney(rec.cashBalance)}</td></tr>
-          <tr><td class="border border-navy p-2 font-bold">1102 銀行存款</td><td class="border border-navy p-2 text-right">${fmtMoney(rec.bookBalance)}</td></tr>
+          <tr><td class="border border-navy p-2 font-bold">1102 銀行存款（第一銀行 三重埔分行）</td><td class="border border-navy p-2 text-right">${fmtMoney(rec.bookBalance)}</td></tr>
           <tr><td class="border border-navy p-2 font-bold">1301 固定資產淨額</td><td class="border border-navy p-2 text-right">${fmtMoney(fixedAssetsVal)}</td></tr>
           <tr class="bg-cream font-black"><td class="border border-navy p-2">資產總計</td><td class="border border-navy p-2 text-right">${fmtMoney(totalAssets)}</td></tr>
           <tr><td class="border border-navy p-2 font-bold">2101 應付費用（待撥款）</td><td class="border border-navy p-2 text-right">${fmtMoney(rec.unpaidExpense)}</td></tr>
@@ -1825,8 +1931,8 @@ function renderFinancialReportPreview() {
   if (box) box.innerHTML = buildFinancialReportHtml();
 }
 
-/* ---------- 專業美化版：A4 半頁（A5 橫式）正式電子收據彈窗 ---------- */
-function openReceiptModal(id) {
+/* ---------- 正式橫式電子收據彈窗（支援自動生成 PDF 存檔／瀏覽／列印） ---------- */
+function openReceiptModal(id, autoSavePdf = false) {
   const item = STATE.incomes.find(x => x.id === id);
   if (!item || !item.receiptNo) return toast("此筆收入尚未開立電子收據");
 
@@ -1836,101 +1942,98 @@ function openReceiptModal(id) {
   const cat = String(item.category || "");
   const noteStr = String(item.note || "").trim();
 
-  // 依科目／收據種類動態判斷正式標題與稅務聲明
   const isDonation = cat.indexOf("捐款") >= 0 || String(item.receiptType || "").indexOf("捐款") >= 0;
   const receiptMainTitle = isDonation ? "愛 心 捐 款 電 子 收 據" : "會 費 暨 一 般 款 項 電 子 收 據";
   const receiptSubNotice = isDonation
-    ? "本電子收據與紙本具同等效力，依《所得稅法》第 17、36 條可作為列舉扣除憑證。"
+    ? "本電子收據與紙本收據具同等效力，可依《所得稅法》第 17 條及第 36 條規定作為申報扣抵稅額憑證。"
     : "本電子收據與紙本收據具同等憑證效力，敬請妥善保存以供查核。";
 
-  // 精準判斷款項性質（將「一般捐款」與「個人捐款收入」歸為一般捐款）
-  const isProjectDon = cat.indexOf("專案") >= 0 && cat.indexOf("捐款") >= 0;
-  const isGeneralDon = (cat.indexOf("捐款") >= 0 && !isProjectDon);
+  const isGeneralDon = cat === "一般捐款";
+  const isProjectDon = cat === "專案捐款";
   const isMemberFee = cat === "入會費" || cat === "常年會費";
   const isOtherIncome = !isGeneralDon && !isProjectDon && !isMemberFee;
   const chk = b => b
     ? `<span class="receipt-chk-on" aria-hidden="true">✓</span>`
     : `<span class="receipt-chk-off" aria-hidden="true"></span>`;
 
-  // 精簡繳費方式：僅銀行匯款、現金
   const m = String(item.payMethod || "");
+  const isCard = m.indexOf("刷卡") >= 0;
+  const isLinePay = m.indexOf("LINE") >= 0;
+  const isPostal = m.indexOf("郵政") >= 0 || m.indexOf("劃撥") >= 0;
   const isCash = m.indexOf("現金") >= 0;
-  const isBank = !isCash;
+  const isBank = !isCard && !isLinePay && !isPostal && !isCash;
   const last5Clean = String(item.last5 || "").trim();
-  const bankDetailText = isBank && last5Clean ? `（末五碼：${esc(last5Clean)}）` : "";
+  const bankDetailText = isBank
+    ? `（${esc(CONFIG.BANK_NAME)} ${esc(CONFIG.BANK_BRANCH)}${last5Clean ? "・帳號末五碼：" + esc(last5Clean) : ""}）`
+    : "";
 
   const verifyUrl = `https://tpda.org.tw/verify?id=${encodeURIComponent(item.receiptNo)}`;
-  const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=96x96&margin=2&color=1B365D&data=${encodeURIComponent(verifyUrl)}`;
+  const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=108x108&margin=2&color=1B365D&data=${encodeURIComponent(verifyUrl)}`;
 
   const orgSubMeta = [
-    CONFIG.ORG_REG_NO ? `立案：${esc(CONFIG.ORG_REG_NO)}` : "",
-    CONFIG.ORG_COURT_NO ? `法登：${esc(CONFIG.ORG_COURT_NO)}` : "",
-    CONFIG.ORG_TAX_ID ? `統編：${esc(CONFIG.ORG_TAX_ID)}` : ""
-  ].filter(Boolean).join("｜");
+    CONFIG.ORG_REG_NO ? `立案字號：${esc(CONFIG.ORG_REG_NO)}` : "",
+    CONFIG.ORG_TAX_ID ? `統一編號：${esc(CONFIG.ORG_TAX_ID)}` : ""
+  ].filter(Boolean).join("　｜　");
 
   const footerItems = [
     CONFIG.ORG_ADDRESS ? `<span>會址：${esc(CONFIG.ORG_ADDRESS)}</span>` : "",
-    CONFIG.ORG_EMAIL ? `<span>信箱：${esc(CONFIG.ORG_EMAIL)}</span>` : "",
     CONFIG.ORG_PHONE ? `<span>電話：${esc(CONFIG.ORG_PHONE)}</span>` : "",
-    `<span>官網：https://tpda.org.tw</span>`,
-    `<span class="text-amber-300 font-black">愛心碼：${esc(CONFIG.ORG_LOVE_CODE || "8730")}</span>`
+    `<span>收款專戶：${esc(CONFIG.BANK_NAME)} ${esc(CONFIG.BANK_BRANCH)} ${esc(CONFIG.BANK_ACCOUNT)}</span>`,
+    `<span class="text-amber-300 font-black">電子發票愛心碼：${esc(CONFIG.ORG_LOVE_CODE || "8730")}</span>`
   ].filter(Boolean).join("");
 
   showDocModal(`
     <div class="overflow-x-auto pb-1">
-      <div class="official-receipt-paper text-ink">
+      <div id="receiptPrintablePaper" class="official-receipt-paper min-w-[700px] text-ink">
         <div class="official-receipt-inner">
           <span class="receipt-corner rc-tl"></span>
           <span class="receipt-corner rc-tr"></span>
           <span class="receipt-corner rc-bl"></span>
           <span class="receipt-corner rc-br"></span>
 
-          <!-- 中央防偽浮水印 -->
           <div class="receipt-watermark" aria-hidden="true">
             <div class="flex flex-col items-center">
-              ${buildTpdaEmblemSvg(130)}
-              <span class="font-serif font-black text-xl text-navy tracking-[0.3em] mt-1">${esc(CONFIG.ORG_NAME)}</span>
+              ${buildTpdaEmblemSvg(168)}
+              <span class="font-serif font-black text-2xl text-navy tracking-[0.35em] mt-2">${esc(CONFIG.ORG_NAME)}</span>
             </div>
           </div>
 
           <div class="receipt-layer">
-            <!-- 頂部：協會識別＋完整法定資訊＋收據編號盒 -->
-            <div class="flex items-start justify-between gap-3 pb-2 border-b-[1.5px] border-navy">
-              <div class="flex items-center gap-2.5 min-w-0">
-                ${buildTpdaEmblemSvg(40)}
-                <div class="min-w-0">
-                  <h2 id="docDlgTitle" class="font-serif text-lg font-black text-navy tracking-wider leading-tight">${esc(CONFIG.ORG_NAME)}</h2>
-                  <p class="text-[10px] font-bold text-sundark mt-0.5 leading-snug">${orgSubMeta}</p>
+            <div class="flex items-start justify-between gap-4 pb-3 border-b-2 border-navy">
+              <div class="flex items-center gap-3">
+                ${buildTpdaEmblemSvg(48)}
+                <div>
+                  <h2 id="docDlgTitle" class="font-serif text-xl font-black text-navy tracking-wider leading-tight">${esc(CONFIG.ORG_NAME)}</h2>
+                  <p class="text-[11px] font-bold text-slate-600 mt-0.5 tracking-wide">Taiwan Parkinson's Disease Rights Association</p>
+                  ${orgSubMeta ? `<p class="text-[11px] font-bold text-sundark mt-0.5">${orgSubMeta}</p>` : ""}
                 </div>
               </div>
 
-              <div class="bg-navy/5 border border-navy/25 rounded px-2.5 py-1 text-right text-[10.5px] font-bold text-slate-800 leading-snug shrink-0">
-                <p class="text-navy font-black">收據字號：<span class="font-mono">${esc(item.receiptNo)}</span></p>
+              <div class="bg-navy/5 border border-navy/25 rounded-lg px-3 py-1.5 text-right text-[11px] font-bold text-slate-800 leading-relaxed shrink-0">
+                <p class="text-navy font-black">收據字號：<span class="font-mono tracking-wide">${esc(item.receiptNo)}</span></p>
                 <p>開立日期：${esc(rocIssueDate)}</p>
-                ${rocPayDate !== rocIssueDate ? `<p class="text-slate-600">入帳日期：${esc(rocPayDate)}</p>` : ""}
+                <p class="text-slate-600">入帳日期：${esc(rocPayDate)}</p>
               </div>
             </div>
 
-            <!-- 收據主標題帶（精巧不佔高） -->
-            <div class="my-1.5 text-center">
-              <div class="inline-block border-y border-sundeep/80 px-5 py-0.5 bg-amber-50/60">
-                <h3 class="font-serif text-lg font-black text-navy tracking-[0.2em]">${receiptMainTitle}</h3>
+            <div class="my-3 text-center">
+              <div class="inline-block border-y-2 border-sundeep/70 px-6 py-1 bg-amber-50/50">
+                <h3 class="font-serif text-2xl font-black text-navy tracking-[0.22em]">${receiptMainTitle}</h3>
               </div>
-              <p class="text-[10px] font-bold text-slate-600 mt-0.5">${receiptSubNotice}</p>
+              <p class="text-[11px] font-bold text-slate-600 mt-1.5">${receiptSubNotice}</p>
             </div>
 
-            <!-- 主體明細表（A5 半頁精實版） -->
-            <table class="receipt-table">
+            <table class="receipt-table text-xs">
               <tbody>
                 <tr>
-                  <th class="w-28">茲 收到（抬頭）</th>
+                  <th class="w-32">茲 收到（抬頭）</th>
                   <td class="bg-white">
                     <div class="flex flex-wrap items-baseline justify-between gap-2">
                       <div>
-                        <span class="font-serif font-black text-sm text-navy tracking-wide">${esc(item.name)}</span>
-                        <span class="text-[11px] font-bold text-slate-600 ml-1">先生／女士／單位</span>
+                        <span class="font-serif font-black text-base text-navy tracking-wide">${esc(item.name)}</span>
+                        <span class="text-xs font-bold text-slate-600 ml-1.5">先生／女士／單位</span>
                       </div>
-                      ${item.memberNo ? `<span class="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">會員編號：${esc(item.memberNo)}</span>` : ""}
+                      ${item.memberNo ? `<span class="text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">會員編號：${esc(item.memberNo)}</span>` : ""}
                     </div>
                   </td>
                 </tr>
@@ -1942,74 +2045,82 @@ function openReceiptModal(id) {
                 </tr>
                 <tr>
                   <th>款 項 性 質</th>
-                  <td class="bg-white font-bold text-ink leading-snug">
-                    <div class="flex flex-wrap items-center gap-x-4 gap-y-0.5">
-                      <span>${chk(isGeneralDon)}一般捐款（病友服務與會務推展）</span>
-                      <span>${chk(isMemberFee)}${esc(isMemberFee ? cat : "入會費／常年會費")}（民國 ${payYearRoc} 年度）</span>
-                      <span>${chk(isProjectDon)}專案指定捐款${isProjectDon && noteStr ? `（${esc(noteStr)}）` : ""}</span>
-                      ${isOtherIncome ? `<span>${chk(true)}其他：${esc(cat)}</span>` : ""}
+                  <td class="bg-white font-bold text-ink leading-relaxed">
+                    <div class="grid grid-cols-2 gap-x-4 gap-y-1">
+                      <div>${chk(isGeneralDon)}一般捐款（病友服務與會務推展）</div>
+                      <div>${chk(isMemberFee)}${esc(isMemberFee ? cat : "入會費／常年會費")}（民國 ${payYearRoc} 年度）</div>
+                      <div class="col-span-2">${chk(isProjectDon)}專案指定捐款${isProjectDon && noteStr ? `（${esc(noteStr)}）` : "（協會指定公益專案）"}</div>
+                      ${isOtherIncome ? `<div class="col-span-2">${chk(true)}其他收入科目：${esc(cat)}</div>` : ""}
                     </div>
-                    ${noteStr && !isProjectDon ? `<p class="mt-1 pt-0.5 border-t border-dashed border-slate-300 text-[10.5px] text-slate-600">備註：${esc(noteStr)}</p>` : ""}
+                    ${noteStr && !isProjectDon ? `<p class="mt-1.5 pt-1 border-t border-dashed border-slate-300 text-[11px] text-slate-600">備註說明：${esc(noteStr)}</p>` : ""}
                   </td>
                 </tr>
                 <tr>
                   <th>繳 費 方 式</th>
                   <td class="bg-slate-50/70 font-bold text-ink">
-                    <div class="flex flex-wrap items-center gap-x-6 gap-y-0.5">
-                      <span>${chk(isBank)}銀行匯款${bankDetailText}</span>
-                      <span>${chk(isCash)}現金</span>
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <span>${chk(isBank)}銀行匯款／ATM${bankDetailText}</span>
+                      <span>${chk(isCard)}線上刷卡</span>
+                      <span>${chk(isLinePay)}LINE Pay</span>
+                      <span>${chk(isPostal)}郵政劃撥</span>
+                      <span>${chk(isCash)}現場現金</span>
                     </div>
                   </td>
                 </tr>
               </tbody>
             </table>
 
-            <!-- 底部：放大 1.5 倍直立式擺正協會圖記 ＋ 四職純姓名擺正印章 ＋ QR Code -->
-            <div class="mt-2 border border-navy rounded bg-white overflow-hidden grid grid-cols-12 items-stretch">
-              <!-- 協會圖記（直立式、擺正、放大 1.5 倍） -->
-              <div class="col-span-3 p-1.5 border-r border-slate-300 flex flex-col items-center justify-center bg-red-50/15">
+            ${isDonation ? `
+            <p class="mt-2 text-center font-serif text-xs font-bold text-sundark tracking-wide">
+              ✦ 誠摯感謝您的愛心支持，與帕金森病友及家庭攜手同行 —「慢，但不停。有夢就追，把握當下。」✦
+            </p>` : ""}
+
+            <div class="mt-2.5 border-[1.5px] border-navy rounded-lg bg-white overflow-hidden grid grid-cols-12 items-stretch">
+              <div class="col-span-3 p-2 border-r border-slate-300 flex flex-col items-center justify-center bg-red-50/15">
+                <span class="text-[10px] font-black text-slate-500 tracking-widest mb-1">協會圖記（數位套印）</span>
                 ${renderOrgSealHtml()}
               </div>
 
-              <!-- 四職簽核（僅姓名、擺正 0 度） -->
               <div class="col-span-7 grid grid-cols-4 divide-x divide-slate-200">
-                <div class="p-1.5 flex flex-col items-center justify-center gap-1">
-                  <span class="text-[10.5px] font-black text-navy">理事長</span>
-                  ${renderPersonSealHtml("chair")}
+                <div class="p-2 flex flex-col items-center justify-between">
+                  <span class="text-[11px] font-black text-navy">理事長</span>
+                  <div class="my-1">${renderPersonSealHtml("chair")}</div>
                 </div>
-                <div class="p-1.5 flex flex-col items-center justify-center gap-1">
-                  <span class="text-[10.5px] font-black text-navy">會計</span>
-                  ${renderPersonSealHtml("acc")}
+                <div class="p-2 flex flex-col items-center justify-between">
+                  <span class="text-[11px] font-black text-navy">會計</span>
+                  <div class="my-1">${renderPersonSealHtml("acc")}</div>
                 </div>
-                <div class="p-1.5 flex flex-col items-center justify-center gap-1">
-                  <span class="text-[10.5px] font-black text-navy">出納</span>
-                  ${renderPersonSealHtml("cashier")}
+                <div class="p-2 flex flex-col items-center justify-between">
+                  <span class="text-[11px] font-black text-navy">出納</span>
+                  <div class="my-1">${renderPersonSealHtml("cashier")}</div>
                 </div>
-                <div class="p-1.5 flex flex-col items-center justify-center gap-1">
-                  <span class="text-[10.5px] font-black text-navy">經辦</span>
-                  ${renderPersonSealHtml("handler")}
+                <div class="p-2 flex flex-col items-center justify-between">
+                  <span class="text-[11px] font-black text-navy">經辦</span>
+                  <div class="my-1">${renderPersonSealHtml("handler")}</div>
                 </div>
               </div>
 
-              <!-- 線上查驗 QR Code -->
-              <div class="col-span-2 p-1.5 border-l border-slate-300 bg-slate-50/80 flex flex-col items-center justify-center text-center">
-                <img src="${qrImgUrl}" alt="收據線上查驗 QR Code"
+              <div class="col-span-2 p-2 border-l border-slate-300 bg-slate-50/80 flex flex-col items-center justify-center text-center">
+                <img src="${qrImgUrl}" crossorigin="anonymous" alt="收據線上查驗 QR Code"
                   onerror="this.style.display='none';this.nextElementSibling.classList.remove('hidden');"
-                  class="w-14 h-14 border border-navy/30 p-0.5 bg-white rounded">
-                <div class="hidden w-14 h-14 border border-dashed border-navy/40 rounded bg-white flex items-center justify-center text-[9px] font-bold text-navy p-1">官網查驗</div>
-                <span class="text-[8.5px] font-black text-navy mt-0.5 leading-tight">掃碼線上查驗</span>
+                  class="w-16 h-16 border border-navy/30 p-0.5 bg-white rounded">
+                <div class="hidden w-16 h-16 border border-dashed border-navy/40 rounded bg-white flex items-center justify-center text-[9px] font-bold text-navy p-1">請至官網查驗</div>
+                <span class="text-[9px] font-black text-navy mt-1 leading-tight">掃碼線上查驗真偽</span>
               </div>
             </div>
 
-            <!-- 最底部深藍協會完整聯絡資訊欄 -->
-            <div class="mt-1.5 rounded bg-navy text-white px-2.5 py-1 text-[10px] font-bold flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+            <div class="mt-2.5 rounded-md bg-navy text-white px-3.5 py-1.5 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2">
               ${footerItems}
             </div>
           </div>
         </div>
       </div>
     </div>
-  `, true, verifyUrl);
+  `, true, verifyUrl, item);
+
+  if (autoSavePdf) {
+    setTimeout(() => generateReceiptPdf("download"), 350);
+  }
 }
 
 function openApplyFormModal(id) {
@@ -2057,7 +2168,7 @@ function openDisburseVoucherModal(id) {
       <table class="w-full border-collapse border-2 border-navy text-xs">
         <tbody>
           <tr><td class="border border-navy p-2 font-bold">借：${esc(exp.category)}</td><td class="border border-navy p-2 text-right font-bold">${fmtMoney(exp.amount)}</td></tr>
-          <tr><td class="border border-navy p-2 font-bold">貸：1102 銀行存款</td><td class="border border-navy p-2 text-right font-bold">${fmtMoney(exp.amount)}</td></tr>
+          <tr><td class="border border-navy p-2 font-bold">貸：1102 銀行存款（第一銀行 三重埔分行）</td><td class="border border-navy p-2 text-right font-bold">${fmtMoney(exp.amount)}</td></tr>
           <tr><td class="border border-navy p-2" colspan="2">受款人：${esc(exp.name)}（${esc(exp.payeeBank)} ${esc(exp.payeeAccount)}）<br>摘要：${esc(exp.title)}</td></tr>
         </tbody>
       </table>
@@ -2085,6 +2196,9 @@ function openVoucherImageModal(id) {
     </div>
   `, false);
 }
+
+/* ---------- 複製協會銀行帳號 ---------- */
+$("#btnCopyBankAcct").onclick = () => copyText(CONFIG.BANK_ACCOUNT, `已複製帳號：${CONFIG.BANK_ACCOUNT}`);
 
 /* ---------- 免 LINE 驗證與家屬代辦事件 ---------- */
 $("#memberPhoneLoginForm").addEventListener("submit", async e => {
@@ -2319,15 +2433,52 @@ $("#payForm").addEventListener("submit", async e => {
   });
 });
 
+/* ---------- 憑證圖片自動壓縮（避免手機拍照過大造成 GAS 上傳失敗） ---------- */
 function handleVoucherFileSelect(file) {
   if (!file) return;
+  if (file.type === "application/pdf") {
+    if (file.size > 6 * 1024 * 1024) {
+      $("#expErr").textContent = "PDF 檔案請勿超過 6MB。";
+      return toast("PDF 檔案過大（上限 6MB）");
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      uploadedVoucher = { base64: reader.result, name: file.name, mime: "application/pdf" };
+      $("#voucherThumb").src = PDF_ICON_URI;
+      $("#voucherFileName").textContent = file.name;
+      $("#voucherFileHint").textContent = "✅ 已備妥 PDF 憑證檔案";
+      $("#voucherPreviewBox").classList.remove("hidden");
+      $("#expErr").textContent = "";
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
+
   const reader = new FileReader();
   reader.onload = () => {
-    uploadedVoucher = { base64: reader.result, name: file.name, mime: file.type || "image/jpeg" };
-    $("#voucherThumb").src = file.type === "application/pdf" ? PDF_ICON_URI : reader.result;
-    $("#voucherFileName").textContent = file.name;
-    $("#voucherPreviewBox").classList.remove("hidden");
-    $("#expErr").textContent = "";
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1600;
+      let w = img.width, h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+        else { w = Math.round(w * maxDim / h); h = maxDim; }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      const compressed = canvas.toDataURL("image/jpeg", 0.78);
+      const safeName = (file.name || "voucher.jpg").replace(/\.[^.]+$/, "") + ".jpg";
+      uploadedVoucher = { base64: compressed, name: safeName, mime: "image/jpeg" };
+      $("#voucherThumb").src = compressed;
+      $("#voucherFileName").textContent = safeName;
+      $("#voucherFileHint").textContent = `✅ 已自動最佳化壓縮（${w}×${h}）`;
+      $("#voucherPreviewBox").classList.remove("hidden");
+      $("#expErr").textContent = "";
+    };
+    img.src = reader.result;
   };
   reader.readAsDataURL(file);
 }
@@ -2380,7 +2531,11 @@ $("#expForm").addEventListener("submit", async e => {
 
 document.addEventListener("click", async e => {
   const pr = e.target.closest("[data-print-receipt]");
-  if (pr) return openReceiptModal(pr.dataset.printReceipt);
+  if (pr) return openReceiptModal(pr.dataset.printReceipt, false);
+
+  const dlPdf = e.target.closest("[data-dl-receipt-pdf]");
+  if (dlPdf) return openReceiptModal(dlPdf.dataset.dlReceiptPdf, true);
+
   const pa = e.target.closest("[data-print-apply]");
   if (pa) return openApplyFormModal(pa.dataset.printApply);
   const pv = e.target.closest("[data-print-voucher]");
@@ -2415,11 +2570,11 @@ document.addEventListener("click", async e => {
   if (ir) {
     const id = ir.dataset.admIssueRcpt;
     const item = STATE.incomes.find(x => x.id === id);
-    return withBusy(ir, "數位套印生成中…", async () => {
+    return withBusy(ir, "開立收據並產製 PDF…", async () => {
       try {
         const r = await api({ action: "issueElectronicReceipt", ...getAuthPayload(), id, receiptType: item ? item.receiptType : "一般收據" });
-        toast((r && r.message) || "已開立電子收據");
-        if (r && r.ok) { await loadFinanceData(); openReceiptModal(id); }
+        toast((r && r.message) || "已開立電子收據，正在自動產製 PDF 存檔");
+        if (r && r.ok) { await loadFinanceData(); openReceiptModal(id, true); }
       } catch (err) { toast("開立收據失敗"); }
     });
   }
@@ -2482,6 +2637,8 @@ $("#btnLineCmdHelp").onclick = () => {
   `, false);
 };
 
+$("#btnDownloadReceiptPdf").onclick = () => withBusy($("#btnDownloadReceiptPdf"), "產製 PDF 中…", () => generateReceiptPdf("download"));
+$("#btnPreviewReceiptPdf").onclick = () => withBusy($("#btnPreviewReceiptPdf"), "開啟 PDF 中…", () => generateReceiptPdf("preview"));
 $("#btnCopyVerifyUrl").onclick = () => copyText(currentVerifyUrl, "已複製收據線上查驗連結");
 $("#btnPrintDoc").onclick = () => window.print();
 $("#btnCloseDoc").onclick = () => $("#docDlg").close();
@@ -2517,26 +2674,30 @@ $("#bgYear").value = curYearStr;
 renderDashboard();
 
 window.addEventListener("load", async () => {
-  if (sessionToken) {
+  let loadedByLiff = false;
+  if (window.liff && CONFIG.LIFF_ID) {
+    try {
+      await liff.init({
+        liffId: CONFIG.LIFF_ID,
+        withLoginOnExternalBrowser: false
+      });
+      if (liff.isLoggedIn()) {
+        lineToken = liff.getAccessToken();
+        loadedByLiff = true;
+        await loadFinanceData();
+      } else if (liff.isInClient() && !sessionToken) {
+        const lastTry = Number(sessionStorage.getItem("tpda_liff_lock") || 0);
+        if (Date.now() - lastTry > 5000) {
+          sessionStorage.setItem("tpda_liff_lock", String(Date.now()));
+          liff.login({ redirectUri: location.href });
+          return;
+        }
+      }
+    } catch (e) {}
+  }
+  if (!loadedByLiff && sessionToken) {
     await loadFinanceData();
   }
-  if (!window.liff || !CONFIG.LIFF_ID) return;
-  try {
-    await liff.init({
-      liffId: CONFIG.LIFF_ID,
-      withLoginOnExternalBrowser: false
-    });
-    if (liff.isLoggedIn()) {
-      lineToken = liff.getAccessToken();
-      await loadFinanceData();
-    } else if (liff.isInClient() && !sessionToken) {
-      const lastTry = Number(sessionStorage.getItem("tpda_liff_lock") || 0);
-      if (Date.now() - lastTry > 5000) {
-        sessionStorage.setItem("tpda_liff_lock", String(Date.now()));
-        liff.login({ redirectUri: location.href });
-      }
-    }
-  } catch (e) {}
 });
 </script>
 </body>
