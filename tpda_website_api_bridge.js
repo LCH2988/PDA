@@ -8,7 +8,7 @@
  * ============================================================================
  */
 (function () {
-  const GAS_URL = "https://script.google.com/macros/s/AKfycbyLlmBiKwoa-EHxWhQjUSDBu0w7r1ti5njUbF0RItor6tqYPTx57NFYx-Lf8-1ZoMo2Jw/exec";
+  const GAS_URL = "https://script.google.com/macros/s/AKfycbxV-b8KraZI1Vrn9M55dfWKrzLuH1cCg6FlnTW9PMzjVKDyNj_JtLQPUo5sXxjYiPFy/exec";
 
   async function postGas(payload) {
     const res = await fetch(GAS_URL, {
