@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>電梯振動頻譜與乘場舒適度分析系統 (ISO 18738-1)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; color: #000 !important; }
+      .print-card { border: 1px solid #cbd5e1 !important; box-shadow: none !important; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-slate-900 text-white shadow-md no-print">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="bg-blue-600 p-2 rounded-lg font-bold text-lg tracking-wider">VIB-PRO</div>
+        <div>
+          <h1 class="text-lg md:text-xl font-bold tracking-wide">電梯三軸振動頻譜與乘場舒適度分析系統</h1>
+          <p class="text-xs text-slate-400">支援 .OZ6 工業振動計 (gal 自動換算) 與三軸 Raw Data.csv · 符合 ISO 18738-1 評估架構</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="toggleGasModal()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-sm flex items-center gap-1.5 transition">
+          <span id="gasStatusDot" class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+          GAS 雲端設定
+        </button>
+        <button onclick="window.print()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-sm font-medium transition">
+          列印 / 匯出 PDF
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+
+    <!-- 參數與檔案匯入區 -->
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 no-print">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- 左側：電梯機械參數 -->
+        <div class="lg:col-span-5 space-y-4 border-b lg:border-b-0 lg:border-r border-slate-200 pb-4 lg:pb-0 lg:pr-6">
+          <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+            <span class="w-1.5 h-5 bg-blue-600 rounded-full"></span>
+            1. 電梯基本規格與測試參數
+          </h2>
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <label class="block text-slate-600 font-medium mb-1">電梯編號 / 專案</label>
+              <input id="deviceNo" type="text" value="RL-1632-3" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-600 font-medium mb-1">測試地點 / 坑道</label>
+              <input id="location" type="text" value="楊梅廠實驗塔" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-600 font-medium mb-1">額定速度 (m/min)</label>
+              <input id="ratedSpeed" type="number" step="0.1" value="105" onchange="updateTheoryFreq()" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-600 font-medium mb-1">曳引主輪直徑 (m)</label>
+              <input id="wheelDiameter" type="number" step="0.01" value="0.40" onchange="updateTheoryFreq()" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-600 font-medium mb-1">馬達額定頻率 (Hz)</label>
+              <input id="ratedFreq" type="number" step="0.1" value="34.8" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-600 font-medium mb-1">預設採樣率 (Hz)</label>
+              <input id="defaultSampleRate" type="number" value="256" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+          </div>
+          <div class="bg-blue-50 text-blue-900 text-xs p-3 rounded-lg flex justify-between items-center">
+            <span>主輪理論轉速：<strong id="theoryRpm">83.56 RPM</strong></span>
+            <span>主輪轉頻：<strong id="theoryWheelHz">1.39 Hz</strong></span>
+          </div>
+        </div>
+
+        <!-- 右側：數據上傳模式 -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+              <span class="w-1.5 h-5 bg-blue-600 rounded-full"></span>
+              2. 匯入感測器原始數據
+            </h2>
+            <div class="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-medium">
+              <button id="tabSeparate" onclick="switchUploadMode('separate')" class="px-3 py-1.5 rounded-md bg-white shadow text-blue-700">單軸分檔 (.OZ6 / .CSV)</button>
+              <button id="tabCombined" onclick="switchUploadMode('combined')" class="px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900">三軸合併檔 (Raw Data.csv)</button>
+            </div>
+          </div>
+
+          <!-- 模式 A：分軸上傳 -->
+          <div id="modeSeparate" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+            <div class="border border-dashed border-slate-300 rounded-lg p-3 bg-slate-50 hover:bg-slate-100 transition">
+              <label class="block font-bold text-slate-700 mb-1">X 軸 (前後晃動)</label>
+              <input id="fileX" type="file" accept=".csv,.oz6,.txt" class="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
+              <p id="infoX" class="text-xs text-slate-400 mt-1.5">選填（支援 .OZ6 標頭自動解析）</p>
+            </div>
+            <div class="border border-dashed border-slate-300 rounded-lg p-3 bg-slate-50 hover:bg-slate-100 transition">
+              <label class="block font-bold text-slate-700 mb-1">Y 軸 (左右晃動)</label>
+              <input id="fileY" type="file" accept=".csv,.oz6,.txt" class="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
+              <p id="infoY" class="text-xs text-slate-400 mt-1.5">選填（支援 .OZ6 標頭自動解析）</p>
+            </div>
+            <div class="border-2 border-dashed border-blue-300 rounded-lg p-3 bg-blue-50/40 hover:bg-blue-50 transition">
+              <label class="block font-bold text-blue-900 mb-1">Z 軸 (垂直上下) *</label>
+              <input id="fileZ" type="file" accept=".csv,.oz6,.txt" class="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:bg-blue-600 file:text-white hover:file:bg-blue-700" />
+              <p id="infoZ" class="text-xs text-blue-700 mt-1.5">必填（或僅上傳 Z 軸進行分析）</p>
+            </div>
+          </div>
+
+          <!-- 模式 B：三軸合併 CSV -->
+          <div id="modeCombined" class="hidden border-2 border-dashed border-blue-300 rounded-lg p-4 bg-blue-50/40 text-sm">
+            <label class="block font-bold text-blue-900 mb-1">選擇三軸合併 CSV 檔案 (如 Phyphox Raw Data.csv)</label>
+            <input id="fileCombined" type="file" accept=".csv" class="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-blue-600 file:text-white hover:file:bg-blue-700" />
+            <p class="text-xs text-slate-500 mt-2">自動識別欄位：<code>Time (s)</code>、<code>Acceleration x (m/s^2)</code>、<code>Acceleration y (m/s^2)</code>、<code>Acceleration z (m/s^2)</code></p>
+          </div>
+
+          <!-- 處理選項與執行按鈕 -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div class="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input id="trimEdges" type="checkbox" checked class="rounded text-blue-600" />
+                去除頭尾各 1 秒靜止雜訊
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input id="autoGalConvert" type="checkbox" checked class="rounded text-blue-600" />
+                自動換算 gal (cm/s²) → m/s²
+              </label>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="runAnalysis()" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow-sm transition cursor-pointer">
+                執行振動與頻譜分析
+              </button>
+              <button id="saveGasBtn" onclick="saveToGas()" disabled class="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white font-medium rounded-lg shadow-sm transition cursor-pointer">
+                儲存至 Google 試算表
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 分析結果報告主體 -->
+    <div id="reportContainer" class="hidden space-y-6">
+
+      <!-- 報告標頭資訊 (列印時顯示完整專案資訊) -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 print-card">
+        <div class="flex flex-wrap justify-between items-start gap-4 border-b border-slate-200 pb-4">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-blue-600">Elevator Ride Quality & Vibration Diagnostic Report</span>
+            <h2 class="text-2xl font-bold text-slate-900 mt-1">電梯振動與乘場舒適度檢測報告</h2>
+            <p id="reportMeta" class="text-sm text-slate-600 mt-1"></p>
+          </div>
+          <div id="verdictBadge" class="px-4 py-2 rounded-lg font-bold text-sm border"></div>
+        </div>
+
+        <!-- KPI 摘要卡片 -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
+          <div class="bg-slate-50 p-3.5 rounded-lg border border-slate-200">
+            <div class="text-xs text-slate-500">Z軸 運行最大加速度 (含加減速)</div>
+            <div id="kpiMaxAcc" class="text-xl font-bold text-slate-900 mt-1">-</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">正常舒適電梯加減速約 0.6~1.0 m/s²</div>
+          </div>
+          <div class="bg-blue-50/70 p-3.5 rounded-lg border border-blue-200">
+            <div class="text-xs text-blue-800 font-medium">Z軸 高頻乘場振動 RMS (&gt;1Hz)</div>
+            <div id="kpiFilteredRms" class="text-xl font-bold text-blue-900 mt-1">-</div>
+            <div class="text-[11px] text-blue-600 mt-0.5">ISO 18738-1 建議 &lt; 0.15 m/s²</div>
+          </div>
+          <div class="bg-indigo-50/70 p-3.5 rounded-lg border border-indigo-200">
+            <div class="text-xs text-indigo-800 font-medium">Z軸 等速段高頻峰峰值 (P-P)</div>
+            <div id="kpiFilteredP2P" class="text-xl font-bold text-indigo-900 mt-1">-</div>
+            <div class="text-[11px] text-indigo-600 mt-0.5">反映導軌接頭與主輪週期震動</div>
+          </div>
+          <div class="bg-amber-50/70 p-3.5 rounded-lg border border-amber-200">
+            <div class="text-xs text-amber-800 font-medium">Z軸 主導振動頻率 (FFT Peak)</div>
+            <div id="kpiTopFreq" class="text-xl font-bold text-amber-900 mt-1">-</div>
+            <div id="kpiFreqDiff" class="text-[11px] text-amber-700 mt-0.5">-</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 三軸統計對照表 -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 print-card overflow-x-auto">
+        <h3 class="text-base font-bold text-slate-800 mb-3">三軸振動統計與頻譜特徵總表</h3>
+        <table class="w-full text-sm text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-100 text-slate-700 border-b border-slate-300">
+              <th class="py-2.5 px-3">量測軸向</th>
+              <th class="py-2.5 px-3">原始最大值 (m/s²)</th>
+              <th class="py-2.5 px-3">原始最小值 (m/s²)</th>
+              <th class="py-2.5 px-3">全段 RMS (m/s²)</th>
+              <th class="py-2.5 px-3 bg-blue-50 text-blue-900">高頻振動 RMS (&gt;1Hz)</th>
+              <th class="py-2.5 px-3 bg-blue-50 text-blue-900">等速段高頻峰峰值 (m/s²)</th>
+              <th class="py-2.5 px-3">前 3 大振動主頻 (Hz)</th>
+            </tr>
+          </thead>
+          <tbody id="axisTableBody" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+
+      <!-- 圖表區：時域波形 + 速度曲線 -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 print-card">
+          <div class="flex justify-between items-center mb-2">
+            <h3 class="text-sm font-bold text-slate-800">時域波形圖：原始運行加速度 vs. 高頻乘場振動 (&gt;1Hz)</h3>
+            <select id="chartAxisSelect" onchange="redrawCharts()" class="text-xs border border-slate-300 rounded px-2 py-1 no-print">
+              <option value="Z">顯示 Z 軸 (上下)</option>
+              <option value="X">顯示 X 軸 (前後)</option>
+              <option value="Y">顯示 Y 軸 (左右)</option>
+            </select>
+          </div>
+          <div class="h-72">
+            <canvas id="timeChart"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 print-card">
+          <h3 class="text-sm font-bold text-slate-800 mb-2">FFT 頻譜分析圖 (對照主輪轉頻與馬達額定頻率)</h3>
+          <div class="h-72">
+            <canvas id="fftChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Z軸速度與行程估算 + 工程診斷建議 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 bg-white rounded-xl shadow-sm border border-slate-200 p-5 print-card">
+          <h3 class="text-sm font-bold text-slate-800 mb-2">Z 軸積分速度曲線（已去除線性零點漂移）</h3>
+          <div class="h-64">
+            <canvas id="velocityChart"></canvas>
+          </div>
+          <p id="kinematicsSummary" class="text-xs text-slate-600 mt-2 bg-slate-50 p-2.5 rounded"></p>
+        </div>
+
+        <div class="lg:col-span-6 bg-white rounded-xl shadow-sm border border-slate-200 p-5 print-card flex flex-col justify-between">
+          <div>
+            <h3 class="text-base font-bold text-slate-800 mb-3">異常震動來源自動診斷與檢修建議</h3>
+            <ul id="diagnosisList" class="space-y-2.5 text-sm text-slate-700 list-disc pl-5"></ul>
+          </div>
+          <div class="mt-4 pt-3 border-t border-slate-200">
+            <label class="block text-xs font-bold text-slate-600 mb-1">工程師現場備註（將一併寫入 Google 試算表與 PDF）：</label>
+            <input id="engineerNotes" type="text" placeholder="例如：調整變頻器 S 曲線加減速時間、檢查導軌接頭..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 雲端歷史紀錄檢視區 -->
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 no-print">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+          <span class="w-1.5 h-5 bg-emerald-600 rounded-full"></span>
+          Google 試算表歷史檢測紀錄
+        </h2>
+        <button onclick="loadGasHistory()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium transition">
+          重新整理雲端紀錄
+        </button>
+      </div>
+      <div id="historyStatus" class="text-xs text-slate-500 mb-2">請先在右上角「GAS 雲端設定」貼上部署網址以同步雲端紀錄。</div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+              <th class="py-2 px-2.5">檢測時間</th>
+              <th class="py-2 px-2.5">電梯編號</th>
+              <th class="py-2 px-2.5">地點</th>
+              <th class="py-2 px-2.5">Z軸高頻RMS</th>
+              <th class="py-2 px-2.5">Z軸高頻峰峰值</th>
+              <th class="py-2 px-2.5">主導頻率</th>
+              <th class="py-2 px-2.5">評估結果</th>
+              <th class="py-2 px-2.5">原始檔備份</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- GAS 設定彈窗 -->
+  <div id="gasModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center z-50 no-print">
+    <div class="bg-white rounded-xl shadow-xl max-w-lg w-full mx-4 p-6 space-y-4">
+      <h3 class="text-lg font-bold text-slate-900">Google Apps Script (GAS) 雲端串接設定</h3>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        貼上您部署 <code>Code.gs</code> 後取得的網頁應用程式網址（結尾為 <code>/exec</code>）。系統會自動在您的 Google 雲端硬碟建立「電梯振動分析檢測資料庫」試算表與原始檔備份資料夾。
+      </p>
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">GAS Web App URL</label>
+        <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/...../exec" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="toggleGasModal()" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">取消</button>
+        <button onclick="saveGasUrl()" class="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg">儲存設定</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ================= 全域狀態 =================
+    let uploadMode = 'separate';
+    let analysisState = null;
+    let charts = { time: null, fft: null, velocity: null };
+
+    window.addEventListener('DOMContentLoaded', () => {
+      updateTheoryFreq();
+      const savedUrl = localStorage.getItem('ELEVATOR_GAS_URL') || '';
+      document.getElementById('gasUrlInput').value = savedUrl;
+      updateGasIndicator(savedUrl);
+      if (savedUrl) loadGasHistory();
+    });
+
+    function toggleGasModal() {
+      const modal = document.getElementById('gasModal');
+      modal.classList.toggle('hidden');
+      modal.classList.toggle('flex');
+    }
+
+    function saveGasUrl() {
+      const url = document.getElementById('gasUrlInput').value.trim();
+      localStorage.setItem('ELEVATOR_GAS_URL', url);
+      updateGasIndicator(url);
+      toggleGasModal();
+      if (url) loadGasHistory();
+    }
+
+    function updateGasIndicator(url) {
+      const dot = document.getElementById('gasStatusDot');
+      if (url && url.startsWith('https://script.google.com/')) {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+      } else {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+      }
+    }
+
+    function switchUploadMode(mode) {
+      uploadMode = mode;
+      document.getElementById('modeSeparate').classList.toggle('hidden', mode !== 'separate');
+      document.getElementById('modeCombined').classList.toggle('hidden', mode !== 'combined');
+      document.getElementById('tabSeparate').className = mode === 'separate'
+        ? 'px-3 py-1.5 rounded-md bg-white shadow text-blue-700'
+        : 'px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900';
+      document.getElementById('tabCombined').className = mode === 'combined'
+        ? 'px-3 py-1.5 rounded-md bg-white shadow text-blue-700'
+        : 'px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900';
+    }
+
+    function updateTheoryFreq() {
+      const speedMMin = parseFloat(document.getElementById('ratedSpeed').value) || 105;
+      const wheelD = parseFloat(document.getElementById('wheelDiameter').value) || 0.4;
+      const speedMs = speedMMin / 60;
+      const rpm = (speedMs / (Math.PI * wheelD)) * 60;
+      const hz = rpm / 60;
+      document.getElementById('theoryRpm').textContent = `${rpm.toFixed(2)} RPM`;
+      document.getElementById('theoryWheelHz').textContent = `${hz.toFixed(2)} Hz`;
+      return { speedMs, rpm, wheelHz: hz };
+    }
+
+    // ================= 檔案解析邏輯 =================
+    function readFileText(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => resolve(e.target.result);
+        reader.onerror = err => reject(err);
+        reader.readAsText(file);
+      });
+    }
+
+    // 解析單軸 (.OZ6 或無標頭單欄 CSV)
+    function parseSingleAxisText(text, defaultFs, autoGal) {
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l !== '');
+      let nums = lines.map(l => parseFloat(l.split(',')[0])).filter(v => !isNaN(v));
+      let fs = defaultFs;
+      let headerSkipped = false;
+
+      // 偵測 .OZ6 格式：第1列為採樣率(如 256)，第2列為資料筆數(約等於總長度-2)
+      if (nums.length > 10 && Math.abs(nums[1] - (nums.length - 2)) <= 5 && nums[0] >= 50 && nums[0] <= 2000) {
+        fs = nums[0];
+        nums = nums.slice(2);
+        headerSkipped = true;
+      }
+
+      // 偵測單位是否為 gal (cm/s^2)：若最大絕對值 > 12 (超過 1.2G)，自動除以 100 換算為 m/s^2
+      let unitConverted = false;
+      const maxAbs = nums.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      if (autoGal && maxAbs > 12) {
+        nums = nums.map(v => v / 100.0);
+        unitConverted = true;
+      }
+
+      return { values: nums, fs, headerSkipped, unitConverted };
+    }
+
+    // 解析三軸合併 CSV (Raw Data.csv)
+    function parseCombinedCsvText(text) {
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l !== '');
+      if (lines.length < 10) throw new Error('CSV 數據筆數過少');
+      const headers = lines[0].split(',').map(h => h.replace(/"/g, '').trim().toLowerCase());
+      
+      const tIdx = headers.findIndex(h => h.includes('time'));
+      const xIdx = headers.findIndex(h => h.includes('x'));
+      const yIdx = headers.findIndex(h => h.includes('y'));
+      const zIdx = headers.findIndex(h => h.includes('z'));
+
+      if (zIdx === -1) throw new Error('找不到 Z 軸加速度欄位');
+
+      const times = [], x = [], y = [], z = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(',');
+        const vz = parseFloat(cols[zIdx]);
+        if (isNaN(vz)) continue;
+        if (tIdx !== -1) times.push(parseFloat(cols[tIdx]));
+        if (xIdx !== -1) x.push(parseFloat(cols[xIdx]) || 0);
+        if (yIdx !== -1) y.push(parseFloat(cols[yIdx]) || 0);
+        z.push(vz);
+      }
+
+      let fs = 100;
+      if (times.length > 2) {
+        const dt = (times[times.length - 1] - times[0]) / (times.length - 1);
+        if (dt > 0) fs = Math.round(1 / dt);
+      }
+
+      return { x, y, z, fs };
+    }
+
+    // ================= 數位訊號處理 (DSP) =================
+    // 一階 IIR 高通濾波器 (濾除 < 1Hz 的加減速趨勢與重力偏移，保留乘場振動)
+    function highPassFilter(signal, fs, cutoffHz = 1.0) {
+      const dt = 1.0 / fs;
+      const rc = 1.0 / (2 * Math.PI * cutoffHz);
+      const alpha = rc / (rc + dt);
+      const out = new Array(signal.length).fill(0);
+      for (let i = 1; i < signal.length; i++) {
+        out[i] = alpha * (out[i - 1] + signal[i] - signal[i - 1]);
+      }
+      return out;
+    }
+
+    // Cooley-Tukey Radix-2 FFT
+    function computeFFT(signal, fs) {
+      let n = 1;
+      while (n < signal.length) n <<= 1;
+      if (n > 16384) n = 16384; // 限制最大點數以確保極速運算
+
+      const re = new Float64Array(n);
+      const im = new Float64Array(n);
+      // 漢寧窗 (Hanning Window) 減少頻譜洩漏
+      const len = Math.min(signal.length, n);
+      for (let i = 0; i < len; i++) {
+        const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (len - 1)));
+        re[i] = signal[i] * w;
+      }
+
+      // 位元反轉
+      for (let i = 1, j = 0; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+          [re[i], re[j]] = [re[j], re[i]];
+          [im[i], im[j]] = [im[j], im[i]];
+        }
+      }
+
+      // 蝶形運算
+      for (let lenStep = 2; lenStep <= n; lenStep <<= 1) {
+        const ang = (-2 * Math.PI) / lenStep;
+        const wlenRe = Math.cos(ang);
+        const wlenIm = Math.sin(ang);
+        for (let i = 0; i < n; i += lenStep) {
+          let wRe = 1, wIm = 0;
+          for (let j = 0; j < lenStep / 2; j++) {
+            const uRe = re[i + j], uIm = im[i + j];
+            const vRe = re[i + j + lenStep / 2] * wRe - im[i + j + lenStep / 2] * wIm;
+            const vIm = re[i + j + lenStep / 2] * wIm + im[i + j + lenStep / 2] * wRe;
+            re[i + j] = uRe + vRe;
+            im[i + j] = uIm + vIm;
+            re[i + j + lenStep / 2] = uRe - vRe;
+            im[i + j + lenStep / 2] = uIm - vIm;
+            const nextWRe = wRe * wlenRe - wIm * wlenIm;
+            wIm = wRe * wlenIm + wIm * wlenRe;
+            wRe = nextWRe;
+          }
+        }
+      }
+
+      const half = n >> 1;
+      const freqs = [];
+      const amps = [];
+      const peaks = [];
+      for (let i = 1; i < half; i++) {
+        const f = (i * fs) / n;
+        if (f > 60) break; // 電梯結構振動主要關注 0~60Hz
+        const amp = (4.0 / len) * Math.hypot(re[i], im[i]); // 補償 Hanning 窗衰減
+        freqs.push(f);
+        amps.push(amp);
+      }
+
+      // 尋找局部峰值
+      for (let i = 1; i < amps.length - 1; i++) {
+        if (amps[i] > amps[i - 1] && amps[i] > amps[i + 1] && freqs[i] >= 0.5) {
+          peaks.push({ freq: freqs[i], amp: amps[i] });
+        }
+      }
+      peaks.sort((a, b) => b.amp - a.amp);
+
+      return { freqs, amps, topPeaks: peaks.slice(0, 5) };
+    }
+
+    // 單軸完整指標計算
+    function analyzeAxis(rawArr, fs, trimEdges) {
+      if (!rawArr || rawArr.length === 0) return null;
+
+      // 去直流均值
+      const mean = rawArr.reduce((a, b) => a + b, 0) / rawArr.length;
+      let data = rawArr.map(v => v - mean);
+
+      // 去除頭尾各 1 秒
+      if (trimEdges && data.length > fs * 3) {
+        data = data.slice(fs, data.length - fs);
+      }
+
+      const n = data.length;
+      const time = Array.from({ length: n }, (_, i) => +(i / fs).toFixed(3));
+      const maxVal = Math.max(...data);
+      const minVal = Math.min(...data);
+      const rmsRaw = Math.sqrt(data.reduce((s, v) => s + v * v, 0) / n);
+
+      // 高通濾波 (>1Hz) 分離出乘場高頻振動
+      const filtered = highPassFilter(data, fs, 1.0);
+      const rmsFiltered = Math.sqrt(filtered.reduce((s, v) => s + v * v, 0) / n);
+
+      // 等速段（中間 60%）高頻峰峰值
+      const sIdx = Math.floor(n * 0.2);
+      const eIdx = Math.floor(n * 0.8);
+      const steadyFiltered = filtered.slice(sIdx, eIdx);
+      const p2pFiltered = Math.max(...steadyFiltered) - Math.min(...steadyFiltered);
+
+      // 積分計算速度（並扣除線性趨勢漂移）
+      const dt = 1 / fs;
+      const vel = new Array(n).fill(0);
+      for (let i = 1; i < n; i++) {
+        vel[i] = vel[i - 1] + 0.5 * (data[i] + data[i - 1]) * dt;
+      }
+      const slope = (vel[n - 1] - vel[0]) / (n - 1);
+      const velDetrended = vel.map((v, i) => v - (vel[0] + slope * i));
+      const maxVel = Math.max(...velDetrended.map(Math.abs));
+      const estTravel = velDetrended.reduce((s, v) => s + Math.abs(v) * dt, 0);
+
+      // FFT 頻譜（針對高頻振動分量分析機械共振）
+      const fftRes = computeFFT(filtered, fs);
+
+      return {
+        fs, time, raw: data, filtered, vel: velDetrended,
+        maxVal, minVal, rmsRaw, rmsFiltered, p2pFiltered,
+        maxVel, estTravel, fft: fftRes
+      };
+    }
+
+    // ================= 主分析流程 =================
+    async function runAnalysis() {
+      try {
+        const defaultFs = parseFloat(document.getElementById('defaultSampleRate').value) || 256;
+        const trimEdges = document.getElementById('trimEdges').checked;
+        const autoGal = document.getElementById('autoGalConvert').checked;
+
+        let rawX = null, rawY = null, rawZ = null;
+        let fs = defaultFs;
+        let backupSnippet = '';
+
+        if (uploadMode === 'separate') {
+          const fZ = document.getElementById('fileZ').files[0];
+          if (!fZ) {
+            alert('請至少選擇 Z 軸檔案！');
+            return;
+          }
+          const txtZ = await readFileText(fZ);
+          const parsedZ = parseSingleAxisText(txtZ, defaultFs, autoGal);
+          rawZ = parsedZ.values;
+          fs = parsedZ.fs;
+          document.getElementById('infoZ').textContent = `已載入 ${rawZ.length} 筆 (${fs}Hz${parsedZ.unitConverted ? ', gal已換算' : ''})`;
+          backupSnippet += `=== Z軸 (${fZ.name}) ===\n` + txtZ.slice(0, 3000) + '\n';
+
+          const fX = document.getElementById('fileX').files[0];
+          if (fX) {
+            const txtX = await readFileText(fX);
+            const parsedX = parseSingleAxisText(txtX, fs, autoGal);
+            rawX = parsedX.values;
+            document.getElementById('infoX').textContent = `已載入 ${rawX.length} 筆 (${parsedX.unitConverted ? 'gal已換算' : 'm/s²'})`;
+          }
+
+          const fY = document.getElementById('fileY').files[0];
+          if (fY) {
+            const txtY = await readFileText(fY);
+            const parsedY = parseSingleAxisText(txtY, fs, autoGal);
+            rawY = parsedY.values;
+            document.getElementById('infoY').textContent = `已載入 ${rawY.length} 筆 (${parsedY.unitConverted ? 'gal已換算' : 'm/s²'})`;
+          }
+        } else {
+          const fComb = document.getElementById('fileCombined').files[0];
+          if (!fComb) {
+            alert('請選擇三軸合併 CSV 檔案！');
+            return;
+          }
+          const txt = await readFileText(fComb);
+          const parsed = parseCombinedCsvText(txt);
+          rawX = parsed.x;
+          rawY = parsed.y;
+          rawZ = parsed.z;
+          fs = parsed.fs;
+          backupSnippet = txt.slice(0, 5000);
+        }
+
+        const resX = analyzeAxis(rawX, fs, trimEdges);
+        const resY = analyzeAxis(rawY, fs, trimEdges);
+        const resZ = analyzeAxis(rawZ, fs, trimEdges);
+
+        const theory = updateTheoryFreq();
+        const ratedFreq = parseFloat(document.getElementById('ratedFreq').value) || 34.8;
+
+        analysisState = {
+          deviceNo: document.getElementById('deviceNo').value,
+          location: document.getElementById('location').value,
+          ratedSpeed: parseFloat(document.getElementById('ratedSpeed').value),
+          wheelDiameter: parseFloat(document.getElementById('wheelDiameter').value),
+          ratedFreq,
+          fs,
+          theory,
+          axes: { X: resX, Y: resY, Z: resZ },
+          backupSnippet
+        };
+
+        renderReport();
+        document.getElementById('saveGasBtn').disabled = false;
+      } catch (err) {
+        alert('解析或分析過程發生錯誤：' + err.message);
+      }
+    }
+
+    function renderReport() {
+      const container = document.getElementById('reportContainer');
+      container.classList.remove('hidden');
+
+      const { deviceNo, location, ratedSpeed, wheelDiameter, ratedFreq, fs, theory, axes } = analysisState;
+      const z = axes.Z;
+
+      document.getElementById('reportMeta').textContent =
+        `設備：${deviceNo} ｜ 地點：${location} ｜ 額定速度：${ratedSpeed} m/min ｜ 主輪直徑：${wheelDiameter} m (轉頻 ${theory.wheelHz.toFixed(2)} Hz) ｜ 採樣率：${fs} Hz`;
+
+      // KPI 卡片
+      const maxAccAbs = Math.max(Math.abs(z.maxVal), Math.abs(z.minVal));
+      document.getElementById('kpiMaxAcc').textContent = `${maxAccAbs.toFixed(4)} m/s²`;
+      document.getElementById('kpiFilteredRms').textContent = `${z.rmsFiltered.toFixed(4)} m/s²`;
+      document.getElementById('kpiFilteredP2P').textContent = `${z.p2pFiltered.toFixed(4)} m/s²`;
+
+      const topPeak = z.fft.topPeaks[0] || { freq: 0, amp: 0 };
+      document.getElementById('kpiTopFreq').textContent = `${topPeak.freq.toFixed(2)} Hz`;
+      document.getElementById('kpiFreqDiff').textContent =
+        `距主輪轉頻差 ${Math.abs(topPeak.freq - theory.wheelHz).toFixed(2)} Hz ｜ 距額定頻差 ${Math.abs(topPeak.freq - ratedFreq).toFixed(2)} Hz`;
+
+      // 判定燈號 (ISO 18738-1 乘場高頻振動評估)
+      const badge = document.getElementById('verdictBadge');
+      const isPass = z.rmsFiltered <= 0.15 && z.p2pFiltered <= 0.35;
+      analysisState.verdict = isPass ? '優良 (符合 ISO 18738-1 舒適標準)' : '需關注 (高頻振動偏高，建議檢修)';
+      if (isPass) {
+        badge.className = 'px-4 py-2 rounded-lg font-bold text-sm border bg-emerald-50 text-emerald-800 border-emerald-300';
+        badge.textContent = '✓ ' + analysisState.verdict;
+      } else {
+        badge.className = 'px-4 py-2 rounded-lg font-bold text-sm border bg-amber-50 text-amber-800 border-amber-300';
+        badge.textContent = '⚠ ' + analysisState.verdict;
+      }
+
+      // 填寫三軸表格
+      const tbody = document.getElementById('axisTableBody');
+      tbody.innerHTML = '';
+      ['X', 'Y', 'Z'].forEach(axName => {
+        const d = axes[axName];
+        const label = axName === 'X' ? 'X 軸 (前後)' : axName === 'Y' ? 'Y 軸 (左右)' : 'Z 軸 (上下)';
+        if (!d) {
+          tbody.innerHTML += `<tr class="text-slate-400"><td class="py-2.5 px-3 font-medium">${label}</td><td colspan="6" class="py-2.5 px-3">未匯入此軸數據</td></tr>`;
+          return;
+        }
+        const top3Str = d.fft.topPeaks.slice(0, 3).map(p => `${p.freq.toFixed(2)}Hz (${p.amp.toFixed(3)})`).join('、');
+        tbody.innerHTML += `
+          <tr>
+            <td class="py-2.5 px-3 font-bold text-slate-800">${label}</td>
+            <td class="py-2.5 px-3">${d.maxVal.toFixed(4)}</td>
+            <td class="py-2.5 px-3">${d.minVal.toFixed(4)}</td>
+            <td class="py-2.5 px-3">${d.rmsRaw.toFixed(4)}</td>
+            <td class="py-2.5 px-3 bg-blue-50/50 font-bold text-blue-900">${d.rmsFiltered.toFixed(4)}</td>
+            <td class="py-2.5 px-3 bg-blue-50/50 font-bold text-blue-900">${d.p2pFiltered.toFixed(4)}</td>
+            <td class="py-2.5 px-3 text-xs">${top3Str || '-'}</td>
+          </tr>
+        `;
+      });
+
+      // 診斷建議列表
+      const diagList = document.getElementById('diagnosisList');
+      diagList.innerHTML = '';
+      const tips = [];
+      if (z.rmsFiltered <= 0.15) {
+        tips.push(`<strong>Z 軸垂直乘場舒適度良好</strong>：高頻振動 RMS 為 ${z.rmsFiltered.toFixed(4)} m/s²（低於 0.15 m/s² 基準），曳引機與鋼索張力運轉平穩。`);
+      } else {
+        tips.push(`<strong>Z 軸垂直高頻振動偏高</strong>：RMS 達 ${z.rmsFiltered.toFixed(4)} m/s²，建議檢查變頻器速度環 PI 增益（是否過高引發高頻抖動）及鋼索張力均衡度。`);
+      }
+
+      if (Math.abs(topPeak.freq - theory.wheelHz) < 0.35 || Math.abs(topPeak.freq - theory.wheelHz * 2) < 0.35) {
+        tips.push(`<strong>主輪週期性共振特徵</strong>：主導頻率 ${topPeak.freq.toFixed(2)} Hz 與主輪轉頻（${theory.wheelHz.toFixed(2)} Hz）或其倍頻高度吻合，建議檢查主輪輪槽磨損、偏心或軸承狀態。`);
+      } else if (Math.abs(topPeak.freq - ratedFreq) < 1.0) {
+        tips.push(`<strong>馬達極頻 / 載波頻率耦合</strong>：主導頻率 ${topPeak.freq.toFixed(2)} Hz 接近額定頻率 ${ratedFreq} Hz，建議檢查電機編碼器回授訊號與變頻器轉矩補償參數。`);
+      } else {
+        tips.push(`<strong>導軌與導靴機械結構評估</strong>：主導頻率 ${topPeak.freq.toFixed(2)} Hz 屬中低頻結構振動，若特定樓層出現脈衝，請優先檢查導軌接頭平整度與導靴間隙。`);
+      }
+
+      if (axes.X && axes.X.p2pFiltered > 0.25 || axes.Y && axes.Y.p2pFiltered > 0.25) {
+        tips.push(`<strong>水平方向 (X/Y 軸) 晃動提醒</strong>：水平等速段峰峰值偏高，請確認轎廂導靴（滾輪導靴或滑動導靴）彈性預壓及對重側導軌垂直度。`);
+      }
+
+      tips.forEach(t => {
+        const li = document.createElement('li');
+        li.innerHTML = t;
+        diagList.appendChild(li);
+      });
+
+      document.getElementById('kinematicsSummary').textContent =
+        `Z 軸積分最大運行速度：${z.maxVel.toFixed(2)} m/s（額定 ${theory.speedMs.toFixed(2)} m/s）｜ 單趟估算積分行程：${z.estTravel.toFixed(2)} m`;
+
+      redrawCharts();
+    }
+
+    function redrawCharts() {
+      if (!analysisState) return;
+      const selAxis = document.getElementById('chartAxisSelect').value;
+      const d = analysisState.axes[selAxis] || analysisState.axes.Z;
+
+      // 降採樣以避免圖表渲染過慢 (最多顯示 1200 點)
+      const step = Math.max(1, Math.floor(d.time.length / 1200));
+      const labels = [], rawDs = [], filtDs = [], velDs = [];
+      for (let i = 0; i < d.time.length; i += step) {
+        labels.push(d.time[i]);
+        rawDs.push(d.raw[i]);
+        filtDs.push(d.filtered[i]);
+        velDs.push(d.vel[i]);
+      }
+
+      // 1. 時域波形圖
+      if (charts.time) charts.time.destroy();
+      charts.time = new Chart(document.getElementById('timeChart'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            { label: '原始加速度 (含加減速 m/s²)', data: rawDs, borderColor: '#94a3b8', borderWidth: 1.2, pointRadius: 0 },
+            { label: '高頻乘場振動 (>1Hz m/s²)', data: filtDs, borderColor: '#2563eb', borderWidth: 1.5, pointRadius: 0 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: { x: { title: { display: true, text: '時間 (秒)' } }, y: { title: { display: true, text: 'm/s²' } } }
+        }
+      });
+
+      // 2. FFT 頻譜圖
+      if (charts.fft) charts.fft.destroy();
+      charts.fft = new Chart(document.getElementById('fftChart'), {
+        type: 'line',
+        data: {
+          labels: d.fft.freqs.map(f => f.toFixed(2)),
+          datasets: [
+            { label: '振動振幅譜 (m/s²)', data: d.fft.amps, borderColor: '#4f46e5', backgroundColor: 'rgba(79,70,229,0.12)', fill: true, borderWidth: 1.5, pointRadius: 0 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: { x: { title: { display: true, text: '頻率 (Hz)' } }, y: { title: { display: true, text: '振幅' } } }
+        }
+      });
+
+      // 3. 速度曲線圖 (固定顯示 Z 軸)
+      const z = analysisState.axes.Z;
+      const zStep = Math.max(1, Math.floor(z.time.length / 1200));
+      const zLabels = [], zVel = [];
+      for (let i = 0; i < z.time.length; i += zStep) {
+        zLabels.push(z.time[i]);
+        zVel.push(z.vel[i]);
+      }
+      if (charts.velocity) charts.velocity.destroy();
+      charts.velocity = new Chart(document.getElementById('velocityChart'), {
+        type: 'line',
+        data: {
+          labels: zLabels,
+          datasets: [
+            { label: 'Z 軸積分速度 (m/s)', data: zVel, borderColor: '#059669', borderWidth: 1.8, pointRadius: 0 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: { x: { title: { display: true, text: '時間 (秒)' } }, y: { title: { display: true, text: 'm/s' } } }
+        }
+      });
+    }
+
+    // ================= GAS 雲端互動 =================
+    async function saveToGas() {
+      const url = localStorage.getItem('ELEVATOR_GAS_URL');
+      if (!url) {
+        toggleGasModal();
+        return;
+      }
+      if (!analysisState) return;
+
+      const btn = document.getElementById('saveGasBtn');
+      btn.disabled = true;
+      btn.textContent = '上傳寫入中...';
+
+      const { axes, deviceNo, location, ratedSpeed, wheelDiameter, ratedFreq, fs, verdict, backupSnippet } = analysisState;
+      const z = axes.Z;
+      const topFreqStr = z.fft.topPeaks.slice(0, 3).map(p => `${p.freq.toFixed(2)}Hz`).join(', ');
+
+      const payload = {
+        action: 'saveReport',
+        deviceNo,
+        location,
+        ratedSpeed,
+        wheelDiameter,
+        ratedFreq,
+        sampleRate: fs,
+        zMaxAcc: +Math.max(Math.abs(z.maxVal), Math.abs(z.minVal)).toFixed(4),
+        zRmsRaw: +z.rmsRaw.toFixed(4),
+        zRmsFiltered: +z.rmsFiltered.toFixed(4),
+        zP2PFiltered: +z.p2pFiltered.toFixed(4),
+        xP2PFiltered: axes.X ? +axes.X.p2pFiltered.toFixed(4) : '-',
+        yP2PFiltered: axes.Y ? +axes.Y.p2pFiltered.toFixed(4) : '-',
+        zTopFreq: topFreqStr,
+        verdict,
+        notes: document.getElementById('engineerNotes').value,
+        rawBackupText: backupSnippet
+      };
+
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json();
+        if (json.status === 'ok') {
+          alert(`成功儲存至 Google 試算表！\n紀錄時間：${json.timestamp}`);
+          loadGasHistory();
+        } else {
+          alert('寫入失敗：' + json.message);
+        }
+      } catch (err) {
+        alert('連線 GAS 發生錯誤：' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '儲存至 Google 試算表';
+      }
+    }
+
+    async function loadGasHistory() {
+      const url = localStorage.getItem('ELEVATOR_GAS_URL');
+      if (!url) return;
+      const statusEl = document.getElementById('historyStatus');
+      statusEl.textContent = '正在讀取雲端檢測紀錄...';
+
+      try {
+        const res = await fetch(`${url}?action=list`);
+        const json = await res.json();
+        if (json.status === 'ok') {
+          const tbody = document.getElementById('historyTableBody');
+          tbody.innerHTML = '';
+          if (json.records.length === 0) {
+            statusEl.textContent = '雲端試算表目前尚無紀錄。';
+            return;
+          }
+          statusEl.textContent = `已同步最新 ${json.records.length} 筆雲端檢測紀錄。`;
+          json.records.forEach(r => {
+            const linkHtml = r['原始檔備份連結']
+              ? `<a href="${r['原始檔備份連結']}" target="_blank" class="text-blue-600 underline">開啟檔案</a>`
+              : '-';
+            tbody.innerHTML += `
+              <tr>
+                <td class="py-2 px-2.5">${r['檢測時間'] || ''}</td>
+                <td class="py-2 px-2.5 font-bold">${r['電梯編號/專案'] || ''}</td>
+                <td class="py-2 px-2.5">${r['測試地點/坑道'] || ''}</td>
+                <td class="py-2 px-2.5 text-blue-700 font-medium">${r['Z軸高頻振動RMS(m/s²)'] || ''}</td>
+                <td class="py-2 px-2.5 text-blue-700 font-medium">${r['Z軸高頻峰峰值(m/s²)'] || ''}</td>
+                <td class="py-2 px-2.5">${r['Z軸主要頻率(Hz)'] || ''}</td>
+                <td class="py-2 px-2.5">${r['ISO 18738-1 評估結果'] || ''}</td>
+                <td class="py-2 px-2.5">${linkHtml}</td>
+              </tr>
+            `;
+          });
+        } else {
+          statusEl.textContent = '讀取失敗：' + json.message;
+        }
+      } catch (err) {
+        statusEl.textContent = '無法連線至 GAS：' + err.message;
+      }
+    }
+  </script>
+</body>
+</html>
