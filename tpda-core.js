@@ -6,12 +6,12 @@
   'use strict';
 
   const TPDA_CONFIG = {
-    GAS_URL: 'https://script.google.com/macros/s/AKfycbzj0i5_xjg4XwM0kzFKos3_rwakuqUeG_xjk52NrSLPtYXw8B7vJOPNpfONguDPBcFu/exec',
+    GAS_URL: 'https://script.google.com/macros/s/AKfycbxIEC5viIbU0nLSntQ5iu6Otl_ycXXmfH8Sntoh_TYNE4HeaeU8A393bixFOX-52xaX/exec',
     LIFF_ID: '2009456572-EflpADae',
     HOME_URL: 'https://tpda.org.tw/index.html',
     FINANCE_URL: 'https://tpda.org.tw/finance.html',
     EVENT_URL: 'https://tpda.org.tw/event.html',
-    VOLUNTEER_URL: 'https://tpda.org.tw/volunteer.html',
+    VOLUNTEER_URL: 'https://liff.line.me/2009456572-EflpADae/volunteer.html',
     LIFF_EVENT_URL: 'https://liff.line.me/2009456572-EflpADae/event.html',
     ORG_NAME: '社團法人台灣帕金森病友權益促進會',
     ORG_SHORT_NAME: '台灣帕金森病友權益促進會',
