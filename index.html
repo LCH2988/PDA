@@ -8,7 +8,7 @@
 <script>
   try {
     var p = JSON.parse(localStorage.getItem("tpda_prefs") || "{}");
-    if (p.size) document.documentElement.style.fontSize = p.size + "px";
+    if (p.size) document.documentElement.style.fontSize = Math.max(16, Math.min(30, Number(p.size) || 18)) + "px";
     if (p.hc) document.documentElement.classList.add("hc");
     if (p.layout === "mobile" || p.layout === "desktop") document.documentElement.dataset.layout = p.layout;
   } catch (e) {}
@@ -16,21 +16,25 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
-<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
 <script>
-  tailwind.config = { theme: { extend: {
-    colors: {
-      navy: '#1B365D', navy2: '#2B4C7E', sun: '#D97706', sundeep: '#B45309',
-      sundark: '#92400E', cream: '#FAF8F5', ink: '#1A202C', pine: '#2F6F5E',
-      skyb: '#0369A1', lav: '#5B4B7A', terra: '#9D4A3A'
-    },
-    fontFamily: { sans: ['"Noto Sans TC"','"Microsoft JhengHei"','sans-serif'] }
-  } } }
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          navy: '#1B365D', navy2: '#2B4C7E', sun: '#D97706', sundeep: '#B45309',
+          sundark: '#92400E', cream: '#FAF8F5', ink: '#1A202C', pine: '#2F6F5E',
+          skyb: '#0369A1', lav: '#5B4B7A', terra: '#9D4A3A'
+        },
+        fontFamily: { sans: ['"Noto Sans TC"', '"Microsoft JhengHei"', 'sans-serif'] }
+      }
+    }
+  };
 </script>
 <style>
   html { font-size: 18px; scroll-behavior: smooth; }
-  body { font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; background: #FAF8F5; color: #1A202C; line-height: 1.8; letter-spacing: .04em; overflow-x: hidden; }
+  body { font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; background: #FAF8F5; color: #1A202C; line-height: 1.8; letter-spacing: .04em; overflow-x: hidden; margin: 0; }
   [data-editable] { white-space: pre-line; }
 
   #topBar { position: sticky; top: 0; z-index: 40; transition: transform .25s ease; }
@@ -63,7 +67,7 @@
   .btn-light { background: #fff; color: #1B365D; border-color: #1B365D; } .btn-light:hover { background: #EEF3FA; }
   .btn-ghost { background: rgba(255,255,255,.14); color: #fff; border-color: rgba(255,255,255,.75); } .btn-ghost:hover { background: rgba(255,255,255,.26); }
   .btn-line { background: #06C755; color: #1A202C; border-color: #1A202C; } .btn-line:hover { background: #05A847; }
-  .btn-danger { background: #fff; color: #9B2C2C; border-color: #9B2C2C; }
+  .btn-danger { background: #fff; color: #9B2C2C; border-color: #9B2C2C; } .btn-danger:hover { background: #FEF2F2; }
   .btn-fav { background: #FFFBEB; color: #92400E; border-color: #D97706; }
   .btn-fav[aria-pressed="true"] { background: #B45309; color: #fff; border-color: #fff; }
 
@@ -106,11 +110,18 @@
   #toast { transition: opacity .25s, transform .25s; }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-  .seal-box { width: 96px; height: 96px; border: 4px double #C53030; color: #C53030; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; font-size: .78rem; line-height: 1.2; text-align: center; border-radius: 10px; transform: rotate(-4deg); }
+  /* 正式正方形用印（0度正向，不傾斜） */
+  .seal-box { width: 96px; height: 96px; border: 4px double #C53030; color: #C53030; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; font-size: .78rem; line-height: 1.25; text-align: center; border-radius: 6px; }
+
+  /* 高對比模式（保護條碼區域維持白底黑條，供超商掃描器正常讀取） */
   .hc body { background: #000 !important; }
   .hc *, .hc *::before, .hc *::after { background-color: #000 !important; background-image: none !important; color: #FFEB00 !important; border-color: #FFEB00 !important; box-shadow: none !important; text-shadow: none !important; }
   .hc .logo * { fill: #FFEB00 !important; stroke: #000 !important; }
   .hc .btn, .hc .fld, .hc .tab, .hc .fab-btn, .hc .btn-step { border: 3px solid #FFEB00 !important; }
+  .hc .no-hc, .hc .no-hc svg { background-color: #fff !important; border-color: #FFEB00 !important; }
+  .hc .no-hc rect { fill: #000 !important; }
+  .hc .no-hc text { fill: #000 !important; }
+
   @media print {
     body * { visibility: hidden; }
     #receiptDlg, #receiptDlg * { visibility: visible; }
@@ -201,10 +212,55 @@
   </div>
 </section>
 
-<!-- ③ 主內容區 -->
-<main id="appRoot" tabindex="-1" class="app-shell px-4 pt-5 pb-28"></main>
+<!-- ③ 雲端連線提示條（連線異常時顯示，不阻斷本機工具與公開介面） -->
+<div id="connNotice" class="hidden app-shell px-4 pt-3 no-print">
+  <div class="rounded-2xl bg-amber-50 border-2 border-amber-400 px-4 py-2.5 text-sm font-bold text-amber-900 flex flex-wrap items-center justify-between gap-2">
+    <span id="connNoticeText">目前無法即時連線至雲端資料庫，顯示本地快取內容；復健與照護工具仍可正常使用。</span>
+    <button type="button" class="btn-step" style="min-height:36px" onclick="loadPublicPortal(true)">🔄 重新連線</button>
+  </div>
+</div>
 
-<!-- ④ 手機版右下角懸浮三鈕 -->
+<!-- ④ 主內容區 -->
+<main id="appRoot" tabindex="-1" class="app-shell px-4 pt-5 pb-16"></main>
+
+<!-- ⑤ 頁尾官方責信資訊 -->
+<footer class="bg-navy text-white border-t-4 border-sun mt-8 no-print">
+  <div class="app-shell px-4 py-7 text-sm">
+    <div class="dual-grid-3">
+      <div>
+        <p class="font-black text-base text-amber-300">台灣帕金森病友權益促進會</p>
+        <p class="mt-1.5 text-white/85 leading-relaxed">
+          立案字號：台內團字第1080027359號<br>
+          統一編號：85202581<br>
+          服務時間：週一至週五 09:00–17:00<br>
+          聯絡信箱：<a href="mailto:tpdaorgtw@gmail.com" class="underline text-amber-200">tpdaorgtw@gmail.com</a>
+        </p>
+      </div>
+      <div>
+        <p class="font-black text-base text-amber-300">捐款專戶與愛心碼</p>
+        <p class="mt-1.5 text-white/85 leading-relaxed">
+          第一銀行（007）三重埔分行<br>
+          帳號：<strong class="text-white tracking-wider">21110-150402</strong><br>
+          戶名：台灣帕金森病友權益促進會<br>
+          電子發票愛心碼：<strong class="text-amber-300 text-base">8730</strong>（帕金森歸零）
+        </p>
+      </div>
+      <div>
+        <p class="font-black text-base text-amber-300">快速連結</p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <button type="button" class="btn-step" style="min-height:38px" onclick="goPage('about')">協會理念</button>
+          <button type="button" class="btn-step" style="min-height:38px" onclick="goPage('pd_info')">衛教資訊</button>
+          <button type="button" class="btn-step" style="min-height:38px" onclick="goPage('tools')">復健工具</button>
+          <button type="button" class="btn-step" style="min-height:38px" onclick="goPage('join_support')">支持我們</button>
+          <button type="button" class="btn-step" style="min-height:38px" onclick="sharePromoToLine()">分享 8730</button>
+        </div>
+      </div>
+    </div>
+    <p class="mt-6 pt-4 border-t border-white/20 text-xs text-white/75 text-center">© 2026 台灣帕金森病友權益促進會｜尊嚴・權利・不孤單</p>
+  </div>
+</footer>
+
+<!-- ⑥ 手機版右下角懸浮三鈕 -->
 <div class="fab-stack no-print">
   <button type="button" id="fabBack" class="fab-btn sub hidden" onclick="goBack()" aria-label="返回上一頁">←</button>
   <button type="button" class="fab-btn sub" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="回到頂部">↑</button>
@@ -214,10 +270,10 @@
   </button>
 </div>
 
-<!-- ⑤ 跨專區與無障礙設定抽屜 -->
+<!-- ⑦ 跨專區與無障礙設定抽屜 -->
 <dialog id="quickDrawer" aria-labelledby="drawerTitle">
   <div class="flex items-center justify-between border-b-2 border-slate-200 pb-3">
-    <h2 id="drawerTitle" class="text-xl font-black text-navy">🧭 十一大專區導覽與友善設定</h2>
+    <h2 id="drawerTitle" class="text-xl font-black text-navy">🧭 專區導覽與友善設定</h2>
     <button type="button" onclick="$('#quickDrawer').close()" class="btn btn-light" style="min-height:42px;padding:.2rem .75rem">✕ 關閉</button>
   </div>
   <div class="mt-4">
@@ -259,20 +315,20 @@
   </div>
 </dialog>
 
-<!-- ⑥ 推廣文案預覽對話框 -->
+<!-- ⑧ 推廣文案預覽對話框 -->
 <dialog id="shareFallbackDlg" aria-labelledby="shareDlgTitle">
   <div class="flex items-center justify-between border-b-2 border-slate-200 pb-3">
     <h2 id="shareDlgTitle" class="text-xl font-black text-navy">🟢 轉傳推廣協會與愛心碼 8730</h2>
     <button type="button" onclick="$('#shareFallbackDlg').close()" class="btn btn-light" style="min-height:40px;padding:.2rem .7rem">✕</button>
   </div>
-  <pre id="sharePreviewText" class="mt-3 p-3.5 rounded-2xl bg-cream border-2 border-navy/20 text-sm whitespace-pre-line font-medium text-ink"></pre>
+  <pre id="sharePreviewText" class="mt-3 p-3.5 rounded-2xl bg-cream border-2 border-navy/20 text-sm whitespace-pre-line font-medium text-ink font-sans"></pre>
   <div class="mt-4 grid grid-cols-2 gap-2.5">
     <button type="button" id="btnCopySharePromo" class="btn btn-line">📋 一鍵複製推廣文</button>
     <button type="button" onclick="$('#shareFallbackDlg').close()" class="btn btn-light">完成關閉</button>
   </div>
 </dialog>
 
-<!-- ⑦ 電子收據列印對話框 -->
+<!-- ⑨ 電子收據列印對話框 -->
 <dialog id="receiptDlg" aria-labelledby="receiptDlgTitle">
   <div id="receiptDlgBody"></div>
   <div class="mt-5 flex flex-wrap justify-end gap-3 no-print border-t-2 border-slate-200 pt-3">
@@ -281,13 +337,30 @@
   </div>
 </dialog>
 
-<!-- ⑧ 活動相簿圖片燈箱 -->
+<!-- ⑩ 活動相簿圖片燈箱 -->
 <dialog id="lightboxDlg" aria-label="相簿大圖檢視">
-  <div class="flex items-center justify-between pb-2">
-    <p id="lightboxCap" class="font-black text-navy"></p>
-    <button type="button" onclick="$('#lightboxDlg').close()" class="btn btn-light" style="min-height:40px;padding:.2rem .7rem">✕ 關閉</button>
+  <div class="flex items-center justify-between pb-2 gap-2">
+    <p id="lightboxCap" class="font-black text-navy truncate"></p>
+    <button type="button" onclick="$('#lightboxDlg').close()" class="btn btn-light shrink-0" style="min-height:40px;padding:.2rem .7rem">✕ 關閉</button>
   </div>
   <img id="lightboxImg" src="" alt="活動照片" class="w-full max-h-[75vh] object-contain rounded-xl bg-slate-100">
+</dialog>
+
+<!-- ⑪ 論壇主題退回原因對話框（取代 prompt，友善無障礙） -->
+<dialog id="rejectTopicDlg" aria-labelledby="rejectTopicTitle">
+  <div class="flex items-center justify-between border-b-2 border-slate-200 pb-3">
+    <h2 id="rejectTopicTitle" class="text-xl font-black text-navy">❌ 填寫退回原因</h2>
+    <button type="button" onclick="$('#rejectTopicDlg').close()" class="btn btn-light" style="min-height:40px;padding:.2rem .7rem">✕</button>
+  </div>
+  <form id="rejectTopicForm" class="mt-4 space-y-3">
+    <label class="block font-bold text-sm">請說明退回原因（供發文會員修正）
+      <textarea id="rejectReasonInput" rows="3" class="fld mt-1" required>內容請補充說明或調整用詞</textarea>
+    </label>
+    <div class="flex flex-wrap justify-end gap-2.5">
+      <button type="button" onclick="$('#rejectTopicDlg').close()" class="btn btn-light">取消</button>
+      <button type="submit" id="btnConfirmReject" class="btn btn-danger">確認退回修改</button>
+    </div>
+  </form>
 </dialog>
 
 <div id="toast" role="status" aria-live="polite" class="fixed bottom-6 left-1/2 -translate-x-1/2 translate-y-4 opacity-0 z-[100] bg-ink text-white px-5 py-3.5 rounded-2xl font-bold shadow-2xl max-w-[92vw] border-2 border-sun pointer-events-none no-print">
@@ -296,7 +369,7 @@
 
 <script>
 const CONFIG = {
-  GAS_URL: "https://script.google.com/macros/s/AKfycbwC7-1WAPQlL_cvRr2ihC7PvZ0ry09q7d6uSAIGdm2AJ7IESBkATXK5SmA3k3TloC2Vig/exec",
+  GAS_URL: "https://script.google.com/macros/s/AKfycbx1YrLrqPC8ngQawRrLEIfVHE724t0bYYaUJFOhWV_pdUtmMOy88cEbyb31EQnaMbhj/exec",
   LIFF_ID: "2009456572-EflpADae",
   LIFF_HOME_URL: "https://liff.line.me/2009456572-EflpADae",
   FINANCE_URL: "https://tpda.org.tw/finance.html",
@@ -318,7 +391,7 @@ const PAGES = [
   { id: "about",        catName: "協會理念", icon: "🏛️", title: "協會理念與公開責信",   desc: "創會初心、四大核心價值、理監事責信與協會影響力指標", color: "#1B365D", bg: "#E6EDF7" },
   { id: "activities",   catName: "活動專區", icon: "📅", title: "活動總覽・花絮・相簿", desc: "所有活動報名動態、精彩活動花絮與雲端活動相簿",       color: "#9D4A3A", bg: "#FDECE8" },
   { id: "pd_info",      catName: "衛教資訊", icon: "🧠", title: "帕金森衛教知識庫",     desc: "免登入公開瀏覽：用藥安全、復健運動、飲食與居家照護",   color: "#0369A1", bg: "#E0F2FE" },
-  { id: "rights",       catName: "權益爭取", icon: "⚖️", title: "病友權益爭取與補助",   desc: "政策倡議進度、身障證明、重大傷病與長照 2.0 補助指南", color: "#1B365D", bg: "#E6EDF7" },
+  { id: "rights",       catName: "權益爭取", icon: "⚖️", title: "病友權益爭取與補助",   desc: "政策倡議進度、身障證明與長照 3.0（1966）補助指南", color: "#1B365D", bg: "#E6EDF7" },
   { id: "tools",        catName: "工具專區", icon: "🛠️", title: "病友實用工具箱",       desc: "LSVT BIG 語音帶練、用藥開關日記、防跌自檢與就醫卡",   color: "#2F6F5E", bg: "#EAF4F0" },
   { id: "columns",      catName: "主題專區", icon: "📚", title: "主題專欄（讚/留言）",  desc: "心靈雞湯、小鈴子叮嚀、病友故事，支援按讚留言與閱讀數", color: "#2F6F5E", bg: "#EAF4F0" },
   { id: "news",         catName: "最新動態", icon: "📢", title: "最新動態與公告",       desc: "協會重要公告、倡議新聞、活動快訊與定期責信報告",       color: "#B45309", bg: "#FDF1DD" },
@@ -349,17 +422,23 @@ const DEFAULTS = {
     heroSub: "我們與帕金森病友、照顧者並肩同行：為權益發聲、讓資源看得見，讓每一個家庭都知道，你不孤單。",
     loveCode: "8730",
     loveDesc: "結帳時說「發票捐給 8730」（帕金森歸零），一張發票就是守護病友權益的力量。",
-    aboutText: "台灣帕金森病友權益促進會（tpda.org.tw）\n由創會長陳廷國與現任理事長劉正玄攜手理監事團隊推動，致力為台灣帕金森病友爭取醫療新藥可近性、長照與無障礙平權，陪伴每一位剛確診、感到不知所措的病友與家庭，一起找到方向。\n\n捐款專戶：第一銀行（007）三重埔分行 21110-150402\n聯絡信箱：tpdaorgtw@gmail.com\n服務時間：週一至週五 09:00–17:00"
+    aboutText: "台灣帕金森病友權益促進會（tpda.org.tw）\n由創會長陳廷國與現任理事長劉正玄攜手理監事團隊推動，致力為台灣帕金森病友爭取醫療新藥可近性、長照與無障礙平權，陪伴每一位剛確診、感到不知所措的病友與家庭，一起找到方向。\n\n立案字號：台內團字第1080027359號\n統一編號：85202581\n捐款專戶：第一銀行（007）三重埔分行 21110-150402\n聯絡信箱：tpdaorgtw@gmail.com\n服務時間：週一至週五 09:00–17:00"
   }
 };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"'`]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' }[m]));
+const safeUrl = u => {
+  const s = String(u || "").trim();
+  return /^https?:\/\//i.test(s) ? s : "";
+};
 const fmtMoney = n => "NT$ " + (Number(n) || 0).toLocaleString("zh-TW");
 const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const writeJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const getTaipeiToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
 
 let state = Object.assign({}, DEFAULTS, readJSON(K.pub) || {});
+state.texts = Object.assign({}, DEFAULTS.texts, (readJSON(K.pub) && readJSON(K.pub).texts) || {});
 let favorites = readJSON(K.favs) || ["activities", "pd_info", "tools", "columns"];
 let prefs = readJSON(K.prefs) || { size: 18, hc: false, layout: "auto" };
 let pageHistory = ["home"];
@@ -381,6 +460,7 @@ let portal = {
 let myDash = null;
 let adminSum = null;
 let masterUsersCache = [];
+let pendingRejectTopicId = null;
 
 let actTab = "ALL_EVENTS";
 let toolTab = "LSVT";
@@ -393,7 +473,7 @@ let forumCat = "ALL";
 let activeArticleId = null;
 let activeTopicId = null;
 
-const isAnyAdmin = () => !!(me && me.status === "已核准" && (me.role === "ADM_MASTER" || me.role === "FIN_ADMIN" || me.role === "EVT_ADMIN" || me.role === "VOL_CAPTAIN" || me.role === "MEM_CADRE"));
+const isAnyAdmin = () => !!(me && me.status === "已核准" && ["ADM_MASTER", "FIN_ADMIN", "EVT_ADMIN", "VOL_CAPTAIN", "MEM_CADRE"].includes(me.role));
 const isMaster = () => !!(me && me.status === "已核准" && me.role === "ADM_MASTER");
 
 async function withBusy(btn, busyText, asyncFn) {
@@ -404,11 +484,13 @@ async function withBusy(btn, busyText, asyncFn) {
   btn.disabled = true;
   btn.innerHTML = `⏳ ${busyText || "處理中…"}`;
   try { return await asyncFn(); }
+  catch (e) { toast("操作失敗，請檢查網路連線後再試一次"); }
   finally { btn.dataset.busy = ""; btn.disabled = false; btn.innerHTML = orig; }
 }
 
 function toast(msg, ms = 3500) {
   const t = $("#toast");
+  if (!t) return;
   $("#toastMsg").textContent = msg;
   t.classList.add("show");
   clearTimeout(toast._t);
@@ -423,7 +505,7 @@ function navigateSystem(url) {
 }
 
 function loginLineNow() {
-  if (!window.liff || !CONFIG.LIFF_ID) return toast("LINE 登入元件載入中，請稍候");
+  if (!window.liff || !CONFIG.LIFF_ID) return toast("LINE 登入元件載入中，請稍候再試");
   try { liff.login({ redirectUri: location.href.split("#")[0] }); }
   catch (e) { toast("無法啟動 LINE 登入，請重新整理頁面"); }
 }
@@ -463,8 +545,17 @@ function resetFontSize() { applyFontSize(18); toast("字體已重設為標準 18
 function openQuickDrawer() { const d = $("#quickDrawer"); if (d && !d.open) d.showModal(); }
 function drawerGo(id) { $("#quickDrawer").close(); goPage(id); }
 
-function setContrast(on) { document.documentElement.classList.toggle("hc", on); $("#btnContrast").setAttribute("aria-pressed", String(on)); prefs.hc = on; savePrefs(); }
-$("#btnContrast").onclick = () => { const on = !document.documentElement.classList.contains("hc"); setContrast(on); toast(on ? "已開啟高對比模式" : "已關閉高對比模式"); };
+function setContrast(on) {
+  document.documentElement.classList.toggle("hc", on);
+  const btn = $("#btnContrast");
+  if (btn) btn.setAttribute("aria-pressed", String(on));
+  prefs.hc = on; savePrefs();
+}
+$("#btnContrast").onclick = () => {
+  const on = !document.documentElement.classList.contains("hc");
+  setContrast(on);
+  toast(on ? "已開啟高對比模式" : "已關閉高對比模式");
+};
 
 let cachedZhVoice = null;
 if ("speechSynthesis" in window) {
@@ -483,9 +574,15 @@ function speakUtterance(text, rate = 0.95, pitch = 1.05, onEnd = null) {
 }
 $("#btnSpeak").onclick = function () {
   if (!("speechSynthesis" in window)) return toast("瀏覽器不支援語音朗讀");
-  if (this.getAttribute("aria-pressed") === "true") { speechSynthesis.cancel(); this.setAttribute("aria-pressed", "false"); return toast("已停止朗讀"); }
+  if (this.getAttribute("aria-pressed") === "true") {
+    speechSynthesis.cancel();
+    this.setAttribute("aria-pressed", "false");
+    return toast("已停止朗讀");
+  }
   const text = $("#appRoot").innerText.replace(/\s+/g, "，").trim();
-  this.setAttribute("aria-pressed", "true"); $("#quickDrawer").close(); toast("🔊 開始朗讀本頁內容");
+  this.setAttribute("aria-pressed", "true");
+  $("#quickDrawer").close();
+  toast("🔊 開始朗讀本頁內容");
   speakUtterance(text, 0.92, 1.0, () => this.setAttribute("aria-pressed", "false"));
 };
 
@@ -519,10 +616,13 @@ function updateFavButtonState() {
 $("#btnPageFav").onclick = () => toggleFavorite(currentPage);
 
 function goPage(pageId, push = true) {
+  const validPages = ["home", ...PAGES.map(p => p.id), "admin_zone"];
+  if (!validPages.includes(pageId)) pageId = "home";
   if (currentPage === "tools" && pageId !== "tools") stopLsvtTimer(false);
   if (push && currentPage !== pageId) { pageHistory.push(pageId); if (pageHistory.length > 20) pageHistory.shift(); }
   currentPage = pageId;
   activeArticleId = null; activeTopicId = null;
+  const bar = $("#topBar"); if (bar) bar.classList.remove("nav-hidden");
   $("#subNavStrip").classList.toggle("hidden", pageId === "home");
   $("#fabBack").classList.toggle("hidden", pageId === "home");
   const canFav = PAGES.some(p => p.id === pageId);
@@ -542,17 +642,32 @@ function goBack() {
 async function api(payload) {
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
   try {
-    const r = await fetch(CONFIG.GAS_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload), signal: ctrl.signal });
+    const r = await fetch(CONFIG.GAS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal
+    });
     return await r.json();
   } finally { clearTimeout(timer); }
 }
 
-async function loadPublicPortal() {
+async function loadPublicPortal(manualRetry = false) {
+  const notice = $("#connNotice");
   try {
-    const j = await fetch(CONFIG.GAS_URL + "?action=publicPortal").then(r => r.json());
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 12000);
+    const resp = await fetch(CONFIG.GAS_URL + "?action=publicPortal", { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const j = await resp.json();
     if (j && j.ok) {
+      if (notice) notice.classList.add("hidden");
       portal.maintenance = j.maintenance || { enabled: false, message: "" };
-      if (j.cms) { state = Object.assign({}, DEFAULTS, j.cms); writeJSON(K.pub, state); }
+      if (j.cms && j.cms.texts) {
+        state = Object.assign({}, DEFAULTS, j.cms);
+        state.texts = Object.assign({}, DEFAULTS.texts, j.cms.texts);
+        writeJSON(K.pub, state);
+      }
       portal.impact = j.impact || portal.impact;
       portal.events = j.events || [];
       portal.gallery = j.gallery || [];
@@ -562,8 +677,14 @@ async function loadPublicPortal() {
       portal.forumTopics = j.forumTopics || [];
       applyMaintenanceGuard();
       renderCurrentView();
+      if (manualRetry) toast("✅ 已重新連線並更新最新資料");
+    } else {
+      throw new Error("Invalid response");
     }
-  } catch (e) {}
+  } catch (e) {
+    if (notice) notice.classList.remove("hidden");
+    if (manualRetry) toast("仍無法連線至雲端，請稍後再試");
+  }
 }
 
 async function authenticate() {
@@ -584,7 +705,9 @@ async function authenticate() {
     updateAdminNavVisibility();
     applyMaintenanceGuard();
     renderCurrentView();
-  } catch (e) {}
+  } catch (e) {
+    toast("會員身分驗證連線失敗，請稍後再試");
+  }
 }
 
 async function loadMyDashboard() {
@@ -627,8 +750,10 @@ function applyMaintenanceGuard() {
 
 async function trackViewOnce(targetType, targetId) {
   const key = `tpda_v_${targetType}_${targetId}`;
-  if (sessionStorage.getItem(key)) return;
-  sessionStorage.setItem(key, "1");
+  try {
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, "1");
+  } catch (e) {}
   try {
     const r = await api({ action: "trackView", targetType, targetId });
     if (r && r.ok) {
@@ -668,12 +793,17 @@ async function handleAddComment(targetType, targetId, text, btn) {
   });
 }
 
+/* 標準 Code 39 條碼（含起迄星號 *8730*，加上 no-hc 保護超商掃描器正常讀取） */
 function renderLoveCode8730BarcodeSvg() {
   const c39 = {
-    '*': '010010100', '8': '100100010', '7': '000100110', '3': '110000001', '0': '000110100'
+    '*': '010010100',
+    '8': '100100100',
+    '7': '000100101',
+    '3': '101100000',
+    '0': '000110100'
   };
   const seq = ['*', '8', '7', '3', '0', '*'];
-  let x = 10, bars = "";
+  let x = 14, bars = "";
   seq.forEach(ch => {
     const pat = c39[ch];
     for (let i = 0; i < pat.length; i++) {
@@ -681,14 +811,33 @@ function renderLoveCode8730BarcodeSvg() {
       if (i % 2 === 0) bars += `<rect x="${x.toFixed(1)}" y="8" width="${w}" height="64" fill="#111827"/>`;
       x += w;
     }
-    x += 3;
+    x += 2.6;
   });
-  return `<svg viewBox="0 0 ${Math.ceil(x + 10)} 94" class="w-full max-w-xs mx-auto bg-white p-2 rounded-xl border-2 border-navy" role="img" aria-label="電子發票愛心碼 8730 條碼">${bars}<text x="${(x + 10) / 2}" y="88" text-anchor="middle" font-size="14" font-weight="900" fill="#1B365D" letter-spacing="4">* 8 7 3 0 *</text></svg>`;
+  const totalW = Math.ceil(x + 12);
+  return `<div class="no-hc bg-white p-2.5 rounded-xl border-2 border-navy max-w-xs mx-auto"><svg viewBox="0 0 ${totalW} 94" class="w-full h-auto block" role="img" aria-label="電子發票愛心碼 8730 標準 Code 39 條碼">${bars}<text x="${totalW / 2}" y="88" text-anchor="middle" font-size="14" font-weight="900" fill="#1B365D" letter-spacing="4">* 8 7 3 0 *</text></svg></div>`;
 }
 
 async function copyTextWithToast(txt, msg) {
-  try { await navigator.clipboard.writeText(txt); } catch (e) {}
-  toast(msg);
+  let ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(txt);
+      ok = true;
+    }
+  } catch (e) {}
+  if (!ok) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = txt;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+    } catch (e) {}
+  }
+  toast(ok ? msg : "請手動選取並複製文字");
 }
 
 function buildPromoPlainText() {
@@ -724,8 +873,12 @@ async function sharePromoToLine() {
   $("#sharePreviewText").textContent = promoText;
   $("#shareFallbackDlg").showModal();
 }
-$("#btnCopySharePromo").onclick = async () => { await copyTextWithToast(buildPromoPlainText(), "已複製推廣文案，請直接貼到 LINE 群組發送！"); $("#shareFallbackDlg").close(); };
+$("#btnCopySharePromo").onclick = async () => {
+  await copyTextWithToast(buildPromoPlainText(), "已複製推廣文案，請直接貼到 LINE 群組發送！");
+  $("#shareFallbackDlg").close();
+};
 
+/* ==================== LSVT BIG 語音帶練 ==================== */
 const lsvtTimer = { idx: 0, count: 0, running: false, voiceOn: true, timerId: null };
 function stopLsvtTimer(reset = false) {
   lsvtTimer.running = false;
@@ -735,11 +888,11 @@ function stopLsvtTimer(reset = false) {
   updateLsvtWidgetUI();
 }
 function getTodayDoneCount() {
-  const k = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+  const k = getTaipeiToday();
   return (readJSON(K.lsvtStat) || {})[k] || 0;
 }
 function incTodayDoneCount() {
-  const k = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+  const k = getTaipeiToday();
   const rec = readJSON(K.lsvtStat) || {}; rec[k] = (rec[k] || 0) + 1; writeJSON(K.lsvtStat, rec);
 }
 function startLsvtRound() {
@@ -752,12 +905,23 @@ function startLsvtRound() {
       if (!lsvtTimer.running) return;
       lsvtTimer.count += 1; updateLsvtWidgetUI();
       if (lsvtTimer.voiceOn) speakUtterance(lsvtTimer.count === 10 ? "十！非常棒！" : String(lsvtTimer.count), 1.05, 1.12);
-      if (lsvtTimer.count >= 10) { clearInterval(lsvtTimer.timerId); lsvtTimer.timerId = null; lsvtTimer.running = false; incTodayDoneCount(); updateLsvtWidgetUI(); toast(`完成第 ${ex.step} 招！`); }
+      if (lsvtTimer.count >= 10) {
+        clearInterval(lsvtTimer.timerId); lsvtTimer.timerId = null; lsvtTimer.running = false;
+        incTodayDoneCount(); updateLsvtWidgetUI(); toast(`完成第 ${ex.step} 招！`);
+      }
     };
     tick(); lsvtTimer.timerId = setInterval(tick, 1250);
   };
-  if (lsvtTimer.count === 0 && lsvtTimer.voiceOn && ("speechSynthesis" in window)) { speakUtterance(ex.voiceIntro, 0.95, 1.05); lsvtTimer.timerId = setTimeout(begin, 4800); }
-  else begin();
+  if (lsvtTimer.count === 0 && lsvtTimer.voiceOn && ("speechSynthesis" in window)) {
+    speakUtterance(ex.voiceIntro, 0.95, 1.05);
+    lsvtTimer.timerId = setTimeout(begin, 4800);
+  } else begin();
+}
+function toggleLsvtVoice() {
+  lsvtTimer.voiceOn = !lsvtTimer.voiceOn;
+  if (!lsvtTimer.voiceOn && ("speechSynthesis" in window)) speechSynthesis.cancel();
+  updateLsvtWidgetUI();
+  toast(lsvtTimer.voiceOn ? "已開啟語音引導" : "已切換為靜音帶練");
 }
 function updateLsvtWidgetUI() {
   const box = $("#lsvtTrainerBox"); if (!box) return;
@@ -766,7 +930,10 @@ function updateLsvtWidgetUI() {
     <div class="rounded-3xl border-4 border-pine bg-white p-5 shadow-lg">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-slate-200 pb-3">
         <span class="pill" style="--pbg:#EAF4F0;--pfg:#2F6F5E">🏋️ LSVT BIG 帶練（第 ${ex.step} / ${LSVT_EXERCISES.length} 招）</span>
-        <span class="text-sm font-black text-pine">🏆 今日完成：${done} 次</span>
+        <div class="flex items-center gap-2">
+          <button type="button" class="btn-step" style="min-height:38px" aria-pressed="${lsvtTimer.voiceOn}" onclick="toggleLsvtVoice()">${lsvtTimer.voiceOn ? "🔊 語音開" : "🔇 靜音"}</button>
+          <span class="text-sm font-black text-pine">🏆 今日完成：${done} 次</span>
+        </div>
       </div>
       <div class="mt-3 flex gap-1.5 overflow-x-auto pb-1.5">${LSVT_EXERCISES.map((it, i) => `<button type="button" onclick="selectLsvtStep(${i})" class="px-3.5 py-2 rounded-full text-sm font-black border-2 shrink-0 cursor-pointer ${i === lsvtTimer.idx ? 'bg-pine text-white border-pine' : 'bg-cream text-pine border-pine/40'}">${it.step}. ${it.icon}</button>`).join("")}</div>
       <div class="mt-3 rounded-2xl p-4 border-2 border-pine/30" style="background:#EAF4F0"><h3 class="text-xl font-black text-navy">${ex.icon} ${ex.name}</h3><p class="mt-1.5 text-base text-ink">${ex.cue}</p></div>
@@ -778,7 +945,7 @@ function updateLsvtWidgetUI() {
         <div class="w-full max-w-md h-4 bg-slate-200 rounded-full overflow-hidden mt-4"><div class="h-full bg-pine transition-all duration-300" style="width:${pct}%"></div></div>
       </div>
       <div class="mt-5 grid grid-cols-2 gap-3">
-        ${!lsvtTimer.running ? `<button type="button" onclick="startLsvtRound()" class="btn btn-sun col-span-2 text-lg">▶️ 開始帶練（語音數 1 到 10）</button>` : `<button type="button" onclick="stopLsvtTimer(false)" class="btn btn-danger col-span-2 text-lg">⏸️ 暫停計時</button>`}
+        ${!lsvtTimer.running ? `<button type="button" onclick="startLsvtRound()" class="btn btn-sun col-span-2 text-lg">▶️ 開始帶練（數 1 到 10）</button>` : `<button type="button" onclick="stopLsvtTimer(false)" class="btn btn-danger col-span-2 text-lg">⏸️ 暫停計時</button>`}
         <button type="button" onclick="selectLsvtStep((lsvtTimer.idx - 1 + LSVT_EXERCISES.length) % LSVT_EXERCISES.length)" class="btn btn-light">⬅️ 上一招</button>
         <button type="button" onclick="selectLsvtStep((lsvtTimer.idx + 1) % LSVT_EXERCISES.length)" class="btn btn-pine">⏭️ 下一招</button>
       </div>
@@ -786,9 +953,10 @@ function updateLsvtWidgetUI() {
 }
 function selectLsvtStep(i) { stopLsvtTimer(true); lsvtTimer.idx = i; updateLsvtWidgetUI(); }
 
+/* ==================== 頁面路由 ==================== */
 function renderCurrentView() {
   const root = $("#appRoot");
-  root.className = "app-shell px-4 pt-5 pb-28 view-enter";
+  root.className = "app-shell px-4 pt-5 pb-16 view-enter";
   switch (currentPage) {
     case "home":         return renderHome(root);
     case "about":        return renderAboutPage(root);
@@ -806,6 +974,7 @@ function renderCurrentView() {
   }
 }
 
+/* ==================== 1. 首頁 ==================== */
 function renderHome(root) {
   const favPages = favorites.map(id => PAGES.find(p => p.id === id)).filter(Boolean);
   const latestNews = portal.newsRights.filter(n => n.kind === "最新動態").slice(0, 4);
@@ -829,10 +998,9 @@ function renderHome(root) {
           <p class="text-5xl sm:text-6xl font-black tracking-widest mt-1" style="color:#FBBF24" data-editable data-key="loveCode">${esc(state.texts.loveCode)}</p>
           <p class="mt-2 text-sm text-white/95" data-editable data-key="loveDesc">${esc(state.texts.loveDesc)}</p>
           <div class="mt-4 grid grid-cols-2 gap-2.5">
-            <button type="button" class="btn btn-sun text-sm px-2" onclick="copyTextWithToast('${esc(state.texts.loveCode)}','已複製愛心碼 ${esc(state.texts.loveCode)}')">📋 複製 8730</button>
+            <button type="button" class="btn btn-sun text-sm px-2" id="btnCopyLoveHero">📋 複製 ${esc(state.texts.loveCode || "8730")}</button>
             <button type="button" class="btn btn-line text-sm px-2" onclick="sharePromoToLine()">🟢 分享親友群組</button>
           </div>
-
           <div class="mt-4 pt-3.5 border-t border-white/30 text-left space-y-1.5">
             <p class="text-xs font-black tracking-wider text-amber-300">🏦 捐款專戶（台灣帕金森病友權益促進會）</p>
             <p class="text-sm font-bold text-white leading-snug">
@@ -840,7 +1008,7 @@ function renderHome(root) {
               帳號：<span class="text-base font-black tracking-wider text-amber-300">21110-150402</span>
             </p>
             <div class="pt-1.5 grid grid-cols-2 gap-2">
-              <button type="button" class="btn btn-light text-xs px-2" style="min-height:44px" onclick="copyTextWithToast('${esc(CONFIG.BANK_COPY_TEXT)}','已複製捐款帳戶資訊')">📋 複製帳戶</button>
+              <button type="button" class="btn btn-light text-xs px-2" style="min-height:44px" onclick="copyTextWithToast(CONFIG.BANK_COPY_TEXT,'已複製捐款帳戶資訊')">📋 複製帳戶</button>
               <button type="button" class="btn btn-ghost text-xs px-2" style="min-height:44px" onclick="navigateSystem(CONFIG.FINANCE_URL)">💰 匯款回報</button>
             </div>
           </div>
@@ -893,7 +1061,7 @@ function renderHome(root) {
         <div class="mt-3 divide-y divide-slate-200">
           ${latestNews.length ? latestNews.map(n => `
             <article class="py-2.5">
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
                 ${n.pinned ? `<span class="pill" style="--pbg:#FEE2E2;--pfg:#991B1B">置頂</span>` : ""}
                 <span class="pill" style="--pbg:#FDF1DD;--pfg:#92400E">${esc(n.tag || "公告")}</span>
                 <span class="text-xs font-bold text-slate-600">${esc(n.date)}</span>
@@ -922,9 +1090,12 @@ function renderHome(root) {
         </div>
       </div>
     </section>`;
+  const copyHero = $("#btnCopyLoveHero");
+  if (copyHero) copyHero.onclick = () => copyTextWithToast(state.texts.loveCode || "8730", `已複製愛心碼 ${state.texts.loveCode || "8730"}`);
   applyEditable();
 }
 
+/* ==================== 2. 協會理念 ==================== */
 function renderAboutPage(root) {
   root.innerHTML = `
     <div class="rounded-3xl p-6 text-white shadow-md" style="background:linear-gradient(135deg,#1B365D,#2B4C7E)">
@@ -944,7 +1115,7 @@ function renderAboutPage(root) {
       <article class="card p-5" style="--c:#1B365D"><h2 class="text-xl font-black text-navy">🛡️ 捍衛尊嚴與醫療平權</h2><p class="mt-2 text-slate-700">倡議新藥與深部腦刺激術（DBS）健保給付可近性，推動神經疾病研究及防治法立法，讓病友安心就醫。</p></article>
       <article class="card p-5" style="--c:#2F6F5E"><h2 class="text-xl font-black text-pine">🤝 陪伴家庭走出孤單</h2><p class="mt-2 text-slate-700">透過健走隊、LSVT BIG 復健帶練、照顧者支持論壇與好人幫志工隊，建立互助不孤單的溫暖娘家。</p></article>
       <article class="card p-5" style="--c:#B45309"><h2 class="text-xl font-black text-sundeep">📊 財務透明公開責信</h2><p class="mt-2 text-slate-700">理監事均為無給職，所有會費、捐款與愛心碼 8730 收入均專款專用，開立正式電子收據並定期公告收支。</p></article>
-      <article class="card p-5" style="--c:#0369A1"><h2 class="text-xl font-black text-skyb">🧭 讓資源看得見用得到</h2><p class="mt-2 text-slate-700">整合身障補助、長照 2.0、居家防跌與用藥衛教知識庫，協助剛確診的家庭迅速找到正確方向。</p></article>
+      <article class="card p-5" style="--c:#0369A1"><h2 class="text-xl font-black text-skyb">🧭 讓資源看得見用得到</h2><p class="mt-2 text-slate-700">整合身障補助、長照 3.0（1966）、居家防跌與用藥衛教知識庫，協助剛確診的家庭迅速找到正確方向。</p></article>
     </div>
 
     <div class="mt-6 card p-6" style="--c:#1B365D">
@@ -959,6 +1130,7 @@ function renderAboutPage(root) {
   applyEditable();
 }
 
+/* ==================== 3. 活動專區 ==================== */
 function renderActivitiesPage(root) {
   const allPhotos = [];
   portal.gallery.forEach(g => (g.photos || []).forEach(u => allPhotos.push({ url: u, title: g.title, date: g.date })));
@@ -978,25 +1150,25 @@ function renderActivitiesPage(root) {
             <p class="mt-1.5 text-sm font-bold text-slate-700">📅 ${esc(ev.date)}<br>📍 ${esc(ev.location)}<br>⏳ 截止日：${esc(ev.deadline || "額滿為止")}</p>
             <p class="mt-2 text-sm text-slate-700 whitespace-pre-line">${esc(ev.description)}</p>
           </div>
-          <button type="button" class="btn btn-terra mt-4 w-full" onclick="navigateSystem(CONFIG.EVENT_URL + '?event=' + encodeURIComponent('${esc(ev.id)}'))">📝 前往活動報名系統</button>
+          <button type="button" class="btn btn-terra mt-4 w-full" data-ev-id="${esc(ev.id)}">📝 前往活動報名系統</button>
         </article>`;
     }).join("")}</div>` : `<div class="mt-4 card p-6 text-center text-slate-600 font-bold">目前尚無公開活動紀錄。</div>`;
   } else if (actTab === "HIGHLIGHTS") {
     bodyHtml = portal.gallery.length ? `<div class="mt-4 dual-grid-2">${portal.gallery.map(g => `
       <article class="card p-5" style="--c:#B45309">
-        ${g.coverUrl ? `<img src="${esc(g.coverUrl)}" alt="${esc(g.title)}" class="w-full h-52 object-cover rounded-2xl mb-3 cursor-pointer" onclick="openLightbox('${esc(g.coverUrl)}','${esc(g.title)}（${esc(g.date)}）')">` : ""}
+        ${g.coverUrl ? `<img src="${esc(g.coverUrl)}" alt="${esc(g.title)}" data-lb-url="${esc(g.coverUrl)}" data-lb-cap="${esc(g.title)}（${esc(g.date)}）" class="w-full h-52 object-cover rounded-2xl mb-3 cursor-pointer">` : ""}
         <div class="flex items-center gap-2">
           <span class="pill" style="--pbg:#FDF1DD;--pfg:#92400E">活動花絮</span>
           <span class="text-xs font-bold text-slate-600">${esc(g.date)}</span>
         </div>
         <h2 class="mt-2 text-xl font-black text-navy">${esc(g.title)}</h2>
         <p class="mt-2 text-slate-700 whitespace-pre-line">${esc(g.body)}</p>
-        ${(g.photos && g.photos.length > 1) ? `<div class="mt-3 grid grid-cols-3 gap-2">${g.photos.slice(0, 6).map(u => `<img src="${esc(u)}" alt="花絮照片" class="w-full h-24 object-cover rounded-xl cursor-pointer" onclick="openLightbox('${esc(u)}','${esc(g.title)}')">`).join("")}</div>` : ""}
+        ${(g.photos && g.photos.length > 1) ? `<div class="mt-3 grid grid-cols-3 gap-2">${g.photos.slice(0, 6).map(u => `<img src="${esc(u)}" alt="花絮照片" data-lb-url="${esc(u)}" data-lb-cap="${esc(g.title)}" class="w-full h-24 object-cover rounded-xl cursor-pointer">`).join("")}</div>` : ""}
       </article>`).join("")}</div>` : `<div class="mt-4 card p-6 text-center text-slate-600 font-bold">尚未發布活動花絮，活動管理員可於管理員專區新增。</div>`;
   } else {
     bodyHtml = allPhotos.length ? `<div class="mt-4 dual-grid-3">${allPhotos.map(p => `
       <figure class="card p-3" style="--c:#1B365D">
-        <img src="${esc(p.url)}" alt="${esc(p.title)}" class="w-full h-56 object-cover rounded-xl cursor-pointer" onclick="openLightbox('${esc(p.url)}','${esc(p.title)}（${esc(p.date)}）')">
+        <img src="${esc(p.url)}" alt="${esc(p.title)}" data-lb-url="${esc(p.url)}" data-lb-cap="${esc(p.title)}（${esc(p.date)}）" class="w-full h-56 object-cover rounded-xl cursor-pointer">
         <figcaption class="mt-2 text-sm font-bold text-navy truncate">${esc(p.title)} <span class="text-xs text-slate-500">${esc(p.date)}</span></figcaption>
       </figure>`).join("")}</div>` : `<div class="mt-4 card p-6 text-center text-slate-600 font-bold">目前尚無活動相簿照片。</div>`;
   }
@@ -1012,6 +1184,13 @@ function renderActivitiesPage(root) {
       <button type="button" class="tab" style="--tc:#1B365D" aria-selected="${actTab === "ALBUM"}" onclick="actTab='ALBUM';renderCurrentView()">🖼️ 活動相簿（${allPhotos.length} 張）</button>
     </div>
     ${bodyHtml}`;
+
+  root.querySelectorAll("[data-ev-id]").forEach(btn => {
+    btn.onclick = () => navigateSystem(CONFIG.EVENT_URL + "?event=" + encodeURIComponent(btn.dataset.evId));
+  });
+  root.querySelectorAll("[data-lb-url]").forEach(img => {
+    img.onclick = () => openLightbox(img.dataset.lbUrl, img.dataset.lbCap);
+  });
 }
 
 function openLightbox(url, cap) {
@@ -1020,12 +1199,12 @@ function openLightbox(url, cap) {
   $("#lightboxDlg").showModal();
 }
 
-/* ==================== 4. 衛教資訊（局部重繪，不掉焦點） ==================== */
+/* ==================== 4. 衛教資訊（支援注音/拼音 IME 輸入） ==================== */
 function getFilteredPdInfo() {
   const kw = pdKw.toLowerCase();
   return portal.pdInfo.filter(a =>
     (pdCat === "ALL" || a.category === pdCat) &&
-    (!kw || (a.title + a.summary + a.content).toLowerCase().includes(kw))
+    (!kw || (String(a.title || "") + String(a.summary || "") + String(a.content || "")).toLowerCase().includes(kw))
   );
 }
 
@@ -1033,7 +1212,9 @@ function renderPdInfoList() {
   const box = $("#pdInfoList");
   if (!box) return;
   const list = getFilteredPdInfo();
-  box.innerHTML = list.length ? list.map(a => `
+  box.innerHTML = list.length ? list.map(a => {
+    const ext = safeUrl(a.url);
+    return `
     <article class="card p-5" style="--c:#0369A1">
       <div class="flex items-center justify-between gap-2">
         <span class="pill" style="--pbg:#E0F2FE;--pfg:#0369A1">${esc(a.category || "衛教")}</span>
@@ -1042,8 +1223,9 @@ function renderPdInfoList() {
       <h2 class="mt-2 text-xl font-black text-navy">${esc(a.title)}</h2>
       ${a.summary ? `<p class="mt-1.5 font-bold text-sm text-skyb">${esc(a.summary)}</p>` : ""}
       <div class="mt-2 text-slate-700 whitespace-pre-line leading-relaxed">${esc(a.content)}</div>
-      ${a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-light mt-4 text-sm" style="min-height:44px">🔗 開啟外部衛教教材</a>` : ""}
-    </article>`).join("") : `<div class="col-span-full card p-6 text-center text-slate-600 font-bold">目前尚無符合條件的衛教文章。</div>`;
+      ${ext ? `<a href="${esc(ext)}" target="_blank" rel="noopener noreferrer" class="btn btn-light mt-4 text-sm" style="min-height:44px">🔗 開啟外部衛教教材</a>` : ""}
+    </article>`;
+  }).join("") : `<div class="col-span-full card p-6 text-center text-slate-600 font-bold">目前尚無符合條件的衛教文章。</div>`;
 }
 
 function renderPdInfoPage(root) {
@@ -1061,10 +1243,10 @@ function renderPdInfoPage(root) {
 
   const inp = $("#pdSearchInput");
   if (inp) {
-    inp.oninput = () => {
-      pdKw = inp.value.trim();
-      renderPdInfoList();
-    };
+    let composing = false;
+    inp.addEventListener("compositionstart", () => { composing = true; });
+    inp.addEventListener("compositionend", () => { composing = false; pdKw = inp.value.trim(); renderPdInfoList(); });
+    inp.addEventListener("input", () => { if (!composing) { pdKw = inp.value.trim(); renderPdInfoList(); } });
   }
   document.querySelectorAll("#pdCatBar [data-pdcat]").forEach(btn => {
     btn.onclick = () => {
@@ -1076,6 +1258,7 @@ function renderPdInfoPage(root) {
   renderPdInfoList();
 }
 
+/* ==================== 5. 權益爭取 ==================== */
 function renderRightsPage(root) {
   const items = portal.newsRights.filter(n => n.kind === "權益倡議" || n.kind === "補助指南");
   root.innerHTML = `
@@ -1088,19 +1271,21 @@ function renderRightsPage(root) {
     <div class="mt-5 dual-grid-2">
       <article class="card p-5" style="--c:#1B365D">
         <span class="pill">必備社福指南</span>
-        <h2 class="mt-2 text-xl font-black text-navy">🪪 身心障礙證明與重大傷病權益</h2>
-        <p class="mt-2 text-sm text-slate-700">符合神經系統構造及精神心智功能障礙標準者，可向戶籍地公所申請鑑定，享有輔具補助、稅務減免、大眾運輸與停車優惠；請向神經內科主治醫師諮詢評估。</p>
+        <h2 class="mt-2 text-xl font-black text-navy">🪪 身心障礙證明與醫療給付提醒</h2>
+        <p class="mt-2 text-sm text-slate-700">符合神經系統構造及精神心智功能障礙標準者，可向戶籍地公所申請鑑定，享有輔具補助、稅務減免、大眾運輸與停車優惠；請向神經內科主治醫師諮詢評估。<br><strong class="text-navy">提醒：</strong>目前台灣健保規定，帕金森氏症尚不列入「重大傷病卡」適用範圍。</p>
       </article>
       <article class="card p-5" style="--c:#2F6F5E">
         <span class="pill" style="--pbg:#EAF4F0;--pfg:#2F6F5E">照顧支持專線 1966</span>
-        <h2 class="mt-2 text-xl font-black text-pine">🏡 長照 2.0 喘息與居家復能服務</h2>
-        <p class="mt-2 text-sm text-slate-700">家有失能帕友可直撥 1966 申請長照評估，運用居家照顧、專業復能訓練、交通接送、無障礙環境改善與照顧者喘息服務，減輕家庭重擔。</p>
+        <h2 class="mt-2 text-xl font-black text-pine">🏡 長照 3.0 喘息與居家復能服務</h2>
+        <p class="mt-2 text-sm text-slate-700">家有失能帕友可直撥 1966 申請長照評估，善用居家照顧、專業復能訓練、交通接送、無障礙環境改善與照顧者喘息服務，減輕家庭重擔。</p>
       </article>
     </div>
 
     <h2 class="mt-7 text-xl font-black text-navy">📣 協會政策倡議紀錄與最新進度</h2>
     <div class="mt-3 dual-grid-2">
-      ${items.length ? items.map(n => `
+      ${items.length ? items.map(n => {
+        const ext = safeUrl(n.url);
+        return `
         <article class="card p-5" style="--c:#B45309">
           <div class="flex items-center gap-2">
             <span class="pill" style="--pbg:#FDF1DD;--pfg:#92400E">${esc(n.kind)}・${esc(n.tag || "倡議")}</span>
@@ -1108,11 +1293,13 @@ function renderRightsPage(root) {
           </div>
           <h3 class="mt-2 text-lg font-black text-navy">${esc(n.title)}</h3>
           <p class="mt-1.5 text-sm text-slate-700 whitespace-pre-line">${esc(n.content || n.summary)}</p>
-          ${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-light mt-3 text-sm" style="min-height:44px">🔗 查看相關資料</a>` : ""}
-        </article>`).join("") : `<div class="col-span-full card p-6 text-center text-slate-600 font-bold">管理員可於管理員專區新增最新權益倡議進度與補助指南。</div>`}
+          ${ext ? `<a href="${esc(ext)}" target="_blank" rel="noopener noreferrer" class="btn btn-light mt-3 text-sm" style="min-height:44px">🔗 查看相關資料</a>` : ""}
+        </article>`;
+      }).join("") : `<div class="col-span-full card p-6 text-center text-slate-600 font-bold">管理員可於管理員專區新增最新權益倡議進度與補助指南。</div>`}
     </div>`;
 }
 
+/* ==================== 6. 工具專區 ==================== */
 function renderToolsPage(root) {
   let body = "";
   if (toolTab === "LSVT") {
@@ -1189,6 +1376,7 @@ function renderToolsPage(root) {
             <p>📞 緊急聯絡人：${esc(card.contact || "尚未填寫")}</p>
             <p>💊 常用藥物：${esc(card.drugs || "尚未填寫")}</p>
           </div>
+          <button type="button" class="btn btn-light mt-3 w-full" onclick="copyMedCardText()">📋 複製就醫卡資訊</button>
         </div>
         <form id="medCardForm" class="card p-5 space-y-3" style="--c:#1B365D">
           <h3 class="text-lg font-black text-navy">✏️ 編輯我的緊急就醫卡（存於本機）</h3>
@@ -1244,8 +1432,21 @@ function copyMedSummary() {
   const txt = "【帕金森用藥與開關現象紀錄】\n" + logs.slice(0, 15).map(l => `${l.time.replace("T", " ")}｜${l.state}｜${l.drug}${l.note ? "（" + l.note + "）" : ""}`).join("\n");
   copyTextWithToast(txt, "已複製近期用藥摘要，可貼給醫師或家屬");
 }
+function copyMedCardText() {
+  const c = readJSON(K.medCard) || {};
+  const txt = [
+    "【帕金森氏症緊急就醫警示卡】",
+    "⚠️ 請避免使用多巴胺拮抗劑（如部分止吐藥、鎮靜劑），並務必維持原帕金森藥物按時服用！",
+    `姓名：${c.name || "未填寫"}`,
+    `主治醫院／醫師：${c.hospital || "未填寫"} ${c.doctor || ""}`,
+    `緊急聯絡人：${c.contact || "未填寫"}`,
+    `常用藥物：${c.drugs || "未填寫"}`
+  ].join("\n");
+  copyTextWithToast(txt, "已複製緊急就醫卡資訊");
+}
 function toggleFallChk(i, val) { const s = readJSON(K.fallChk) || {}; s[i] = val; writeJSON(K.fallChk, s); renderCurrentView(); }
 
+/* ==================== 7. 主題專區 ==================== */
 function renderColumnsPage(root) {
   const colNames = { ALL: "✨ 全部專欄", chicken_soup: "🍲 心靈雞湯", little_bell: "🔔 小鈴子叮嚀", lsvt_big: "🤸 LSVT BIG 指南", story: "🌱 病友故事" };
   if (activeArticleId) {
@@ -1262,7 +1463,7 @@ function renderColumnsPage(root) {
         <p class="mt-1 text-sm text-slate-500">發布日期：${esc(art.date)} ${art.author ? "・撰稿：" + esc(art.author) : ""}</p>
         <div class="mt-4 text-slate-800 whitespace-pre-line leading-relaxed text-lg">${esc(art.body)}</div>
         <div class="mt-6 flex flex-wrap gap-3 border-t-2 border-slate-200 pt-4">
-          <button type="button" class="btn ${art.likedByMe ? 'btn-sun' : 'btn-light'}" onclick="handleToggleLike('COLUMN','${esc(art.id)}',this)">${art.likedByMe ? "❤️ 已按讚" : "👍 按讚鼓勵"}（${art.likes || 0}）</button>
+          <button type="button" id="btnColLike" class="btn ${art.likedByMe ? 'btn-sun' : 'btn-light'}">${art.likedByMe ? "❤️ 已按讚" : "👍 按讚鼓勵"}（${art.likes || 0}）</button>
           <button type="button" class="btn btn-light" onclick="activeArticleId=null;renderCurrentView()">⬅️ 返回專欄列表</button>
         </div>
       </article>
@@ -1277,9 +1478,11 @@ function renderColumnsPage(root) {
         </div>
         <div class="mt-4">
           <textarea id="colCmtInput" rows="3" class="fld" placeholder="${me && me.status === '已核准' ? '寫下您的心得或鼓勵…' : '請先完成 LINE 會員登入後留言'}"></textarea>
-          <button type="button" class="btn btn-pine mt-2.5 w-full" onclick="handleAddComment('COLUMN','${esc(art.id)}',$('#colCmtInput').value,this)">送出留言</button>
+          <button type="button" id="btnColCmt" class="btn btn-pine mt-2.5 w-full">送出留言</button>
         </div>
       </section>`;
+    $("#btnColLike").onclick = function () { handleToggleLike("COLUMN", art.id, this); };
+    $("#btnColCmt").onclick = function () { handleAddComment("COLUMN", art.id, $("#colCmtInput").value, this); };
     return;
   }
 
@@ -1305,12 +1508,16 @@ function renderColumnsPage(root) {
           </div>
           <div class="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between gap-2">
             <span class="text-xs font-bold text-slate-600">👁️ ${art.views || 0} ｜ 👍 ${art.likes || 0} ｜ 💬 ${(art.comments || []).length}</span>
-            <button type="button" class="btn btn-pine text-sm" style="min-height:44px;padding:.2rem .9rem" onclick="activeArticleId='${esc(art.id)}';renderCurrentView()">閱讀全文與互動 →</button>
+            <button type="button" class="btn btn-pine text-sm" style="min-height:44px;padding:.2rem .9rem" data-art-id="${esc(art.id)}">閱讀全文與互動 →</button>
           </div>
         </article>`).join("") : `<div class="col-span-full card p-6 text-center text-slate-600 font-bold">目前尚無專欄文章，管理員可於管理員專區發布。</div>`}
     </div>`;
+  root.querySelectorAll("[data-art-id]").forEach(btn => {
+    btn.onclick = () => { activeArticleId = btn.dataset.artId; renderCurrentView(); };
+  });
 }
 
+/* ==================== 8. 最新動態 ==================== */
 function renderNewsPage(root) {
   const tags = ["ALL", ...new Set(portal.newsRights.map(n => n.tag).filter(Boolean))];
   const list = portal.newsRights.filter(n => newsTag === "ALL" || n.tag === newsTag);
@@ -1320,10 +1527,12 @@ function renderNewsPage(root) {
       <h1 class="mt-1 text-2xl sm:text-3xl font-black">📢 最新動態</h1>
     </div>
     <div class="mt-4 flex gap-2 overflow-x-auto pb-1.5">
-      ${tags.map(t => `<button type="button" class="tab shrink-0" style="--tc:#B45309" aria-selected="${newsTag === t}" onclick="newsTag='${esc(t)}';renderCurrentView()">${t === "ALL" ? "✨ 全部動態" : esc(t)}</button>`).join("")}
+      ${tags.map(t => `<button type="button" class="tab shrink-0" style="--tc:#B45309" aria-selected="${newsTag === t}" data-newstag="${esc(t)}">${t === "ALL" ? "✨ 全部動態" : esc(t)}</button>`).join("")}
     </div>
     <div class="mt-4 space-y-4">
-      ${list.length ? list.map(n => `
+      ${list.length ? list.map(n => {
+        const ext = safeUrl(n.url);
+        return `
         <article class="card p-5" style="--c:#B45309">
           <div class="flex flex-wrap items-center gap-2">
             ${n.pinned ? `<span class="pill" style="--pbg:#FEE2E2;--pfg:#991B1B">📌 置頂</span>` : ""}
@@ -1332,11 +1541,16 @@ function renderNewsPage(root) {
           </div>
           <h2 class="mt-2 text-xl font-black text-navy">${esc(n.title)}</h2>
           <p class="mt-2 text-slate-700 whitespace-pre-line">${esc(n.content || n.summary)}</p>
-          ${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-light mt-3 text-sm" style="min-height:44px">🔗 檢視相關連結</a>` : ""}
-        </article>`).join("") : `<div class="card p-6 text-center text-slate-600 font-bold">目前尚無最新動態。</div>`}
+          ${ext ? `<a href="${esc(ext)}" target="_blank" rel="noopener noreferrer" class="btn btn-light mt-3 text-sm" style="min-height:44px">🔗 檢視相關連結</a>` : ""}
+        </article>`;
+      }).join("") : `<div class="card p-6 text-center text-slate-600 font-bold">目前尚無最新動態。</div>`}
     </div>`;
+  root.querySelectorAll("[data-newstag]").forEach(btn => {
+    btn.onclick = () => { newsTag = btn.dataset.newstag; renderCurrentView(); };
+  });
 }
 
+/* ==================== 9. 論壇專區 ==================== */
 function renderForumPage(root) {
   if (activeTopicId) {
     const t = portal.forumTopics.find(x => x.id === activeTopicId);
@@ -1353,7 +1567,7 @@ function renderForumPage(root) {
         <div class="mt-4 text-slate-800 whitespace-pre-line leading-relaxed text-lg">${esc(t.body)}</div>
         ${t.reviewNote ? `<p class="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-sm font-bold text-amber-900">管理員審核備註：${esc(t.reviewNote)}</p>` : ""}
         <div class="mt-6 flex flex-wrap gap-3 border-t-2 border-slate-200 pt-4">
-          ${t.status === "已核准" ? `<button type="button" class="btn ${t.likedByMe ? 'btn-sun' : 'btn-light'}" onclick="handleToggleLike('FORUM','${esc(t.id)}',this)">${t.likedByMe ? "❤️ 已按讚" : "👍 按讚支持"}（${t.likes || 0}）</button>` : ""}
+          ${t.status === "已核准" ? `<button type="button" id="btnForumLike" class="btn ${t.likedByMe ? 'btn-sun' : 'btn-light'}">${t.likedByMe ? "❤️ 已按讚" : "👍 按讚支持"}（${t.likes || 0}）</button>` : ""}
           <button type="button" class="btn btn-light" onclick="activeTopicId=null;renderCurrentView()">⬅️ 返回論壇主題列表</button>
         </div>
       </article>
@@ -1369,9 +1583,13 @@ function renderForumPage(root) {
         </div>
         <div class="mt-4">
           <textarea id="forumCmtInput" rows="3" class="fld" placeholder="${me && me.status === '已核准' ? '輸入匿名回覆留言…' : '請先登入核准會員後留言'}"></textarea>
-          <button type="button" class="btn btn-lav mt-2.5 w-full" onclick="handleAddComment('FORUM','${esc(t.id)}',$('#forumCmtInput').value,this)">溫暖送出匿名留言</button>
+          <button type="button" id="btnForumCmt" class="btn btn-lav mt-2.5 w-full">溫暖送出匿名留言</button>
         </div>
       </section>` : ""}`;
+    const likeBtn = $("#btnForumLike");
+    if (likeBtn) likeBtn.onclick = function () { handleToggleLike("FORUM", t.id, this); };
+    const cmtBtn = $("#btnForumCmt");
+    if (cmtBtn) cmtBtn.onclick = function () { handleAddComment("FORUM", t.id, $("#forumCmtInput").value, this); };
     return;
   }
 
@@ -1430,10 +1648,14 @@ function renderForumPage(root) {
           </div>
           <div class="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between gap-2">
             <span class="text-xs font-bold text-slate-600">👁️ ${t.views || 0} ｜ 👍 ${t.likes || 0} ｜ 💬 ${(t.comments || []).length}</span>
-            <button type="button" class="btn btn-lav text-sm" style="min-height:44px;padding:.2rem .9rem" onclick="activeTopicId='${esc(t.id)}';renderCurrentView()">進入討論 →</button>
+            <button type="button" class="btn btn-lav text-sm" style="min-height:44px;padding:.2rem .9rem" data-topic-id="${esc(t.id)}">進入討論 →</button>
           </div>
         </article>`).join("") : `<div class="col-span-full card p-6 text-center text-slate-600 font-bold">目前尚無已上架的論壇主題，歡迎會員建立第一個主題！</div>`}
     </div>`;
+
+  root.querySelectorAll("[data-topic-id]").forEach(btn => {
+    btn.onclick = () => { activeTopicId = btn.dataset.topicId; renderCurrentView(); };
+  });
 
   const tf = $("#newTopicForm");
   if (tf) tf.onsubmit = async e => {
@@ -1446,6 +1668,7 @@ function renderForumPage(root) {
   };
 }
 
+/* ==================== 10. 支持我們 ==================== */
 function renderJoinSupportPage(root) {
   root.innerHTML = `
     <div class="rounded-3xl p-6 text-white shadow-md" style="background:linear-gradient(135deg,#1B365D,#B45309)">
@@ -1472,13 +1695,13 @@ function renderJoinSupportPage(root) {
         <p class="mt-2 text-xs text-slate-600">※ 完成匯款後，請至財務系統「匯款代辦」回報日期、金額與帳號後 5 碼，以利核對並開立電子收據。</p>
         <div class="mt-3 grid grid-cols-2 gap-2.5">
           <button type="button" class="btn btn-sun" onclick="navigateSystem(CONFIG.FINANCE_URL)">💰 前往捐款回報</button>
-          <button type="button" class="btn btn-light" onclick="copyTextWithToast('${esc(CONFIG.BANK_COPY_TEXT)}','已複製捐款帳戶資訊')">📋 複製帳戶</button>
+          <button type="button" class="btn btn-light" onclick="copyTextWithToast(CONFIG.BANK_COPY_TEXT,'已複製捐款帳戶資訊')">📋 複製帳戶</button>
         </div>
       </section>
 
       <section class="card p-5 text-center" style="--c:#06C755">
         <span class="pill" style="--pbg:#DCFCE7;--pfg:#166534">結帳出示即可掃描</span>
-        <h2 class="mt-2 text-xl font-black text-navy">🧾 電子發票愛心碼「8730」</h2>
+        <h2 class="mt-2 text-xl font-black text-navy">🧾 電子發票愛心碼「${esc(state.texts.loveCode || "8730")}」</h2>
         <p class="mt-1 text-sm text-slate-700 mb-3">結帳時出示下方條碼或口述 8730（帕金森歸零）！</p>
         ${renderLoveCode8730BarcodeSvg()}
         <div class="mt-4 grid grid-cols-2 gap-2.5">
@@ -1499,6 +1722,7 @@ function renderJoinSupportPage(root) {
     </div>`;
 }
 
+/* ==================== 11. 會員中心 ==================== */
 function renderMemberCenter(root) {
   if (!lineToken && !me) {
     root.innerHTML = `
@@ -1517,7 +1741,7 @@ function renderMemberCenter(root) {
       <form id="regForm" class="mt-4 card p-6 space-y-4" style="--c:#1B365D">
         <div class="dual-grid-2">
           <label class="block font-bold">真實姓名（必填）<input id="regName" class="fld mt-1" placeholder="請輸入真實中文姓名" required></label>
-          <label class="block font-bold">聯絡手機（必填）<input id="regPhone" type="tel" class="fld mt-1" placeholder="09 開頭共 10 碼" required></label>
+          <label class="block font-bold">聯絡手機（必填）<input id="regPhone" type="tel" class="fld mt-1" pattern="09[0-9]{8}" placeholder="09 開頭共 10 碼" required></label>
           <label class="block font-bold">申請身分別
             <select id="regRole" class="fld mt-1">
               <option value="MEM_REGULAR">一般會員（病友／家屬）</option>
@@ -1610,13 +1834,13 @@ function renderMemberCenter(root) {
         </div>
         <div class="space-y-3">
           ${incs.length ? incs.map(it => `
-            <article class="card p-4 flex flex-wrap items-center justify-between gap-3" style="--c:${it.category.indexOf('捐款') >= 0 ? '#B45309' : '#1B365D'}">
+            <article class="card p-4 flex flex-wrap items-center justify-between gap-3" style="--c:${String(it.category || "").indexOf('捐款') >= 0 ? '#B45309' : '#1B365D'}">
               <div>
                 <span class="pill">${esc(it.category)}</span>
                 <span class="pill" style="${it.receiptNo ? '--pbg:#DCFCE7;--pfg:#166534' : '--pbg:#FEF3C7;--pfg:#92400E'}">${esc(it.bankVerified)}・${it.receiptNo ? esc(it.receiptNo) : "待開收據"}</span>
                 <p class="mt-1 font-black text-lg text-navy">${fmtMoney(it.amount)} <span class="text-sm font-normal text-slate-600">（${esc(it.payDate)}・${esc(it.payMethod)}）</span></p>
               </div>
-              ${it.receiptNo ? `<button type="button" class="btn btn-navy text-sm" style="min-height:46px" onclick="openMemberReceipt('${esc(it.id)}')">🧾 檢視／列印電子收據</button>` : `<span class="text-xs font-bold text-amber-800">待財務確認進帳開立</span>`}
+              ${it.receiptNo ? `<button type="button" class="btn btn-navy text-sm" style="min-height:46px" data-inc-id="${esc(it.id)}">🧾 檢視／列印電子收據</button>` : `<span class="text-xs font-bold text-amber-800">待財務確認進帳開立</span>`}
             </article>`).join("") : `<div class="card p-5 text-slate-600 font-bold">目前尚無會費或捐款紀錄。</div>`}
         </div>
       </div>`;
@@ -1670,6 +1894,10 @@ function renderMemberCenter(root) {
     </div>
     ${tabContent}`;
 
+  root.querySelectorAll("[data-inc-id]").forEach(btn => {
+    btn.onclick = () => openMemberReceipt(btn.dataset.incId);
+  });
+
   const pf = $("#profileForm");
   if (pf) pf.onsubmit = async e => {
     e.preventDefault();
@@ -1696,6 +1924,7 @@ function openMemberReceipt(incId) {
       <div class="flex flex-wrap justify-between gap-3 border-b-2 border-navy pb-3">
         <div>
           <p class="text-xs font-bold text-slate-600">台灣帕金森病友權益促進會（tpda.org.tw）</p>
+          <p class="text-xs text-slate-500">立案字號：台內團字第1080027359號｜統一編號：85202581</p>
           <h2 id="receiptDlgTitle" class="text-2xl font-black text-navy mt-1">正式電子${esc(it.receiptType)}</h2>
         </div>
         <div class="text-right text-sm"><p class="font-black text-navy">字號：${esc(it.receiptNo)}</p><p>開立日期：${esc(it.receiptDate)}</p></div>
@@ -1714,6 +1943,7 @@ function openMemberReceipt(incId) {
   $("#receiptDlg").showModal();
 }
 
+/* ==================== 12. 管理員專區 ==================== */
 function renderAdminZone(root) {
   if (!isAnyAdmin()) {
     root.innerHTML = `<div class="card p-6 text-center"><p class="font-black text-navy">此專區僅限已授權之協會管理人員進入。</p><button type="button" class="btn btn-navy mt-4" onclick="goPage('member')">前往會員中心驗證</button></div>`;
@@ -1777,8 +2007,8 @@ function renderAdminZone(root) {
             <h3 class="mt-1 text-lg font-black text-navy">${esc(t.title)}</h3>
             <p class="mt-1 text-sm text-slate-800 whitespace-pre-line">${esc(t.body)}</p>
             <div class="mt-3 flex flex-wrap gap-2">
-              <button type="button" class="btn btn-pine text-sm" style="min-height:44px" onclick="reviewTopic('${esc(t.id)}','已核准',this)">✅ 核准上架</button>
-              <button type="button" class="btn btn-danger text-sm" style="min-height:44px" onclick="reviewTopic('${esc(t.id)}','已退回',this)">❌ 退回修改</button>
+              <button type="button" class="btn btn-pine text-sm" style="min-height:44px" data-rev-id="${esc(t.id)}" data-rev-st="已核准">✅ 核准上架</button>
+              <button type="button" class="btn btn-danger text-sm" style="min-height:44px" data-rev-id="${esc(t.id)}" data-rev-st="已退回">❌ 退回修改</button>
             </div>
           </article>`).join("") : `<p class="text-sm text-slate-600">目前沒有待審核的論壇主題。</p>`}
       </div>
@@ -1809,11 +2039,24 @@ function renderAdminZone(root) {
       </form>
     </section>
 
+    <form id="pubPdForm" class="mt-5 card p-5 space-y-3" style="--c:#0369A1">
+      <h2 class="text-lg font-black text-navy">🧠 發布「帕金森衛教資訊」文章</h2>
+      <div class="dual-grid-2">
+        <input id="ppCat" class="fld" placeholder="分類（如：用藥安全、復健運動、飲食照護）" value="用藥安全" required>
+        <input id="ppAuthor" class="fld" placeholder="撰稿／資料來源（選填）">
+      </div>
+      <input id="ppTitle" class="fld" placeholder="衛教文章標題（必填）" required>
+      <input id="ppSummary" class="fld" placeholder="一句話重點摘要（選填）">
+      <textarea id="ppContent" rows="3" class="fld" placeholder="衛教完整內文…" required></textarea>
+      <input id="ppUrl" type="url" class="fld" placeholder="外部衛教教材連結（選填，https://...）">
+      <button type="submit" id="btnPubPd" class="btn btn-sky w-full">發布衛教文章</button>
+    </form>
+
     <form id="pubGalForm" class="mt-5 card p-5 space-y-3" style="--c:#9D4A3A">
       <h2 class="text-lg font-black text-navy">🖼️ 發布「活動花絮與相簿」（照片自動上傳 Drive）</h2>
       <div class="dual-grid-2">
         <input id="pgTitle" class="fld" placeholder="活動花絮標題（必填）" required>
-        <input id="pgDate" type="date" class="fld" value="${new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei'}).format(new Date())}">
+        <input id="pgDate" type="date" class="fld" value="${getTaipeiToday()}">
       </div>
       <textarea id="pgBody" rows="2" class="fld" placeholder="活動花絮紀錄內容…"></textarea>
       <input id="pgFiles" type="file" accept="image/*" multiple class="fld">
@@ -1822,6 +2065,18 @@ function renderAdminZone(root) {
     </form>
 
     ${isMaster() ? `<div id="masterReviewPanel" class="mt-6"></div>` : ""}`;
+
+  root.querySelectorAll("[data-rev-id]").forEach(btn => {
+    btn.onclick = () => {
+      if (btn.dataset.revSt === "已退回") {
+        pendingRejectTopicId = btn.dataset.revId;
+        $("#rejectReasonInput").value = "內容請補充說明或調整用詞";
+        $("#rejectTopicDlg").showModal();
+      } else {
+        reviewTopic(btn.dataset.revId, "已核准", "", btn);
+      }
+    };
+  });
 
   $("#pubNewsForm").onsubmit = async e => {
     e.preventDefault();
@@ -1837,6 +2092,14 @@ function renderAdminZone(root) {
       const r = await api({ action: "saveColumnArticle", accessToken: lineToken, colKey: $("#pcKey").value, tag: $("#pcTag").value.trim(), title: $("#pcTitle").value.trim(), body: $("#pcBody").value.trim() });
       toast((r && r.message) || "已發布");
       if (r && r.ok) { $("#pubColForm").reset(); await loadMyDashboard(); }
+    });
+  };
+  $("#pubPdForm").onsubmit = async e => {
+    e.preventDefault();
+    await withBusy($("#btnPubPd"), "發布中…", async () => {
+      const r = await api({ action: "savePdInfo", accessToken: lineToken, category: $("#ppCat").value.trim(), author: $("#ppAuthor").value.trim(), title: $("#ppTitle").value.trim(), summary: $("#ppSummary").value.trim(), content: $("#ppContent").value.trim(), url: $("#ppUrl").value.trim() });
+      toast((r && r.message) || "已發布衛教文章");
+      if (r && r.ok) { $("#pubPdForm").reset(); await loadPublicPortal(); }
     });
   };
   $("#pubGalForm").onsubmit = async e => {
@@ -1855,6 +2118,16 @@ function renderAdminZone(root) {
   };
   if (isMaster()) loadMasterPanel();
 }
+
+$("#rejectTopicForm").onsubmit = async e => {
+  e.preventDefault();
+  if (!pendingRejectTopicId) return;
+  const id = pendingRejectTopicId;
+  const note = $("#rejectReasonInput").value.trim();
+  $("#rejectTopicDlg").close();
+  pendingRejectTopicId = null;
+  await reviewTopic(id, "已退回", note, $("#btnConfirmReject"));
+};
 
 function compressImageToBase64(file, maxSide = 1400, quality = 0.8) {
   return new Promise((resolve, reject) => {
@@ -1886,8 +2159,7 @@ async function toggleMaintenanceMode(nextState, btn) {
   });
 }
 
-async function reviewTopic(topicId, status, btn) {
-  const reviewNote = status === "已退回" ? (prompt("請輸入退回原因（供發文會員修正）：", "內容請補充說明或調整用詞") || "") : "";
+async function reviewTopic(topicId, status, reviewNote, btn) {
   await withBusy(btn, "審核中…", async () => {
     const r = await api({ action: "reviewForumTopic", accessToken: lineToken, topicId, status, reviewNote });
     toast((r && r.message) || "已更新");
@@ -1900,7 +2172,10 @@ async function loadMasterPanel() {
   panel.innerHTML = `<div class="card p-5" style="--c:#1B365D"><p class="font-bold text-navy">⏳ 載入會員審查名冊中…</p></div>`;
   try {
     const r = await api({ action: "listUsers", accessToken: lineToken });
-    if (!r || !r.ok) return;
+    if (!r || !r.ok) {
+      panel.innerHTML = `<div class="card p-5" style="--c:#9B2C2C"><p class="font-bold text-red-700">無法載入會員審查名冊，請稍後再試。</p></div>`;
+      return;
+    }
     masterUsersCache = r.users || [];
     const pending = masterUsersCache.filter(u => u.status === "待總管審查");
     const list = pending.length ? pending : masterUsersCache.slice(0, 12);
@@ -1918,44 +2193,90 @@ async function loadMasterPanel() {
                   <select class="fld text-sm" data-u-st="${esc(u.uid)}" ${isSelf ? "disabled" : ""}>${["待總管審查","已核准","停權"].map(s => `<option value="${s}" ${u.status === s ? "selected" : ""}>${s}</option>`).join("")}</select>
                   <select class="fld text-sm" data-u-rl="${esc(u.uid)}" ${isSelf ? "disabled" : ""}>${ROLE_OPTIONS.map(([v, l]) => `<option value="${v}" ${u.role === v ? "selected" : ""}>${l}</option>`).join("")}</select>
                 </div>
-                <button type="button" class="btn btn-navy mt-3 w-full text-sm" style="min-height:44px" ${isSelf ? "disabled" : ""} onclick="saveUserReview('${esc(u.uid)}',this)">${isSelf ? "👑 總管家本人帳號" : "💾 儲存審查與角色"}</button>
+                <button type="button" class="btn btn-navy mt-3 w-full text-sm" style="min-height:44px" ${isSelf ? "disabled" : ""} data-save-uid="${esc(u.uid)}">${isSelf ? "👑 總管家本人帳號" : "💾 儲存審查與角色"}</button>
               </article>`;
           }).join("")}
         </div>
       </section>`;
-  } catch (e) {}
+    panel.querySelectorAll("[data-save-uid]").forEach(btn => {
+      btn.onclick = () => saveUserReview(btn.dataset.saveUid, btn);
+    });
+  } catch (e) {
+    panel.innerHTML = `<div class="card p-5" style="--c:#9B2C2C"><p class="font-bold text-red-700">載入會員審查名冊時發生連線錯誤。</p></div>`;
+  }
 }
 
 async function saveUserReview(uid, btn) {
-  const st = document.querySelector(`[data-u-st="${uid}"]`).value;
-  const rl = document.querySelector(`[data-u-rl="${uid}"]`).value;
+  const escUid = window.CSS && CSS.escape ? CSS.escape(uid) : uid.replace(/"/g, '\\"');
+  const stEl = document.querySelector(`[data-u-st="${escUid}"]`);
+  const rlEl = document.querySelector(`[data-u-rl="${escUid}"]`);
+  if (!stEl || !rlEl) return;
   const u = masterUsersCache.find(x => x.uid === uid);
   await withBusy(btn, "儲存中…", async () => {
-    const r = await api({ action: "reviewUser", accessToken: lineToken, targetUid: uid, role: rl, status: st, modules: (u && u.modules) || ["FORUM","PD_INFO","EVENT","FINANCE"] });
+    const r = await api({ action: "reviewUser", accessToken: lineToken, targetUid: uid, role: rlEl.value, status: stEl.value, modules: (u && u.modules) || ["FORUM","PD_INFO","EVENT","FINANCE"] });
     toast((r && r.message) || "已儲存");
     if (r && r.ok) { await loadMasterPanel(); await loadAdminSummary(); }
   });
 }
 
-function applyEditable() { document.querySelectorAll("[data-editable]").forEach(el => { el.contentEditable = (editing && document.body.classList.contains("admin")) ? "plaintext-only" : "false"; }); }
-document.addEventListener("input", e => { if (!document.body.classList.contains("admin")) return; const el = e.target.closest("[data-editable]"); if (el && el.dataset.key) { state.texts[el.dataset.key] = el.innerText.trim(); writeJSON(K.draft, state); } });
+function applyEditable() {
+  document.querySelectorAll("[data-editable]").forEach(el => {
+    el.contentEditable = (editing && document.body.classList.contains("admin")) ? "plaintext-only" : "false";
+  });
+}
+document.addEventListener("input", e => {
+  if (!document.body.classList.contains("admin")) return;
+  const el = e.target.closest("[data-editable]");
+  if (el && el.dataset.key) {
+    state.texts[el.dataset.key] = el.innerText.trim();
+    writeJSON(K.draft, state);
+  }
+});
 async function enterEditByLine() {
   const r = await api({ action: "adminByLine", accessToken: lineToken });
-  if (r && r.ok && r.token) { sessionStorage.setItem(K.token, r.token); document.body.classList.add("admin"); toast("已啟動官網文字編輯列"); goPage("home"); }
+  if (r && r.ok && r.token) {
+    try { sessionStorage.setItem(K.token, r.token); } catch (e) {}
+    document.body.classList.add("admin");
+    toast("已啟動官網文字編輯列");
+    goPage("home");
+  } else {
+    toast((r && r.message) || "無法啟動編輯模式");
+  }
 }
-$("#btnEdit").onclick = function () { editing = !editing; document.body.classList.toggle("editing", editing); this.setAttribute("aria-pressed", String(editing)); this.textContent = editing ? "✅ 完成編輯" : "✏️ 編輯官網文字"; applyEditable(); };
+$("#btnEdit").onclick = function () {
+  editing = !editing;
+  document.body.classList.toggle("editing", editing);
+  this.setAttribute("aria-pressed", String(editing));
+  this.textContent = editing ? "✅ 完成編輯" : "✏️ 編輯官網文字";
+  applyEditable();
+};
 $("#btnPush").onclick = async function () {
   await withBusy(this, "同步中…", async () => {
-    const r = await api({ action: "saveCms", token: sessionStorage.getItem(K.token), data: state });
-    if (r && r.ok) { writeJSON(K.pub, state); toast("☁️ 已同步到雲端"); } else toast("同步失敗");
+    let tok = "";
+    try { tok = sessionStorage.getItem(K.token) || ""; } catch (e) {}
+    const r = await api({ action: "saveCms", token: tok, data: state });
+    if (r && r.ok) { writeJSON(K.pub, state); toast("☁️ 已同步到雲端"); }
+    else toast("同步失敗");
   });
 };
-$("#btnLogoutAdmin").onclick = () => { editing = false; document.body.classList.remove("admin", "editing"); sessionStorage.removeItem(K.token); toast("已關閉編輯列"); };
+$("#btnLogoutAdmin").onclick = () => {
+  editing = false;
+  document.body.classList.remove("admin", "editing");
+  try { sessionStorage.removeItem(K.token); } catch (e) {}
+  toast("已關閉編輯列");
+};
 
+/* 初始化：支援網址 ?tab= 深層連結（如 LINE 圖文選單直達專區） */
 applyFontSize(prefs.size || 18);
 if (prefs.hc) setContrast(true);
 applyLayoutMode();
-renderCurrentView();
+
+const initTab = new URLSearchParams(location.search).get("tab");
+if (initTab && ["home", ...PAGES.map(p => p.id), "admin_zone"].includes(initTab)) {
+  goPage(initTab, false);
+} else {
+  renderCurrentView();
+}
 
 window.addEventListener("load", async () => {
   loadPublicPortal();
