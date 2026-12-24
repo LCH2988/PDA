@@ -420,6 +420,14 @@
       font-size: 1.2em;
       cursor: pointer;
     }
+    .reader-cover {
+      width: 100%;
+      max-height: 360px;
+      object-fit: cover;
+      border-radius: 12px;
+      margin-bottom: 18px;
+      border: 1px solid var(--border);
+    }
 
     .hidden { display: none !important; }
     .toast {
@@ -488,7 +496,7 @@
         <form id="tributeForm" onsubmit="submitTribute(event)">
           <div class="form-group">
             <label for="tributeName">您的署名（可填真名、暱稱，留空則顯示為「匿名朋友」）</label>
-            <input type="text" id="tributeName" class="form-control" placeholder="例如：台中大友 小美 / 帕促會志工" />
+            <input type="text" id="tributeName" class="form-control" maxlength="40" placeholder="例如：台中大友 小美 / 帕促會志工" />
           </div>
           <div class="form-group">
             <label for="tributeMsg">想對惠子說的話 *</label>
@@ -514,13 +522,13 @@
         <div class="btn-row">
           <button class="btn btn-primary" onclick="openCurrentArticle()">閱讀對應原文 →</button>
           <button class="btn btn-outline" onclick="randomQuote()">🎲 隨機換一則</button>
-          <button class="btn-outline btn" onclick="shareQuote()">📤 分享給親友</button>
+          <button class="btn btn-outline" onclick="shareQuote()">📤 分享給親友</button>
         </div>
       </div>
 
-      <!-- 四大資料庫切換（新增：主題精選輪播） -->
+      <!-- 四大資料庫切換 -->
       <div class="sub-tabs">
-        <button class="sub-tab active" id="subtab-soup" onclick="switchSubTab('soup', this)">🌿 360天微光金句</button>
+        <button class="sub-tab active" id="subtab-soup" onclick="switchSubTab('soup', this)">🌿 微光金句</button>
         <button class="sub-tab" id="subtab-encourage" onclick="switchSubTab('encourage', this)">💛 帕友與照顧者鼓勵</button>
         <button class="sub-tab" id="subtab-featured" onclick="switchSubTab('featured', this)">🌟 主題精選輪播</button>
         <button class="sub-tab" id="subtab-articles" onclick="switchSubTab('articles', this)">📖 惠子原文典藏</button>
@@ -555,6 +563,7 @@
       <div class="article-tag" id="readerTag">惠子的慢活微光</div>
       <h2 class="section-title" id="readerTitle" style="margin-bottom:8px;"></h2>
       <p style="font-size:0.85em; color:var(--muted); margin-bottom:20px;" id="readerDate"></p>
+      <img id="readerImg" class="reader-cover hidden" src="" alt="" />
       <div id="readerBody" style="white-space:pre-line; line-height:1.9;"></div>
     </div>
   </div>
@@ -563,7 +572,8 @@
 
   <script>
     // ====== 必填：貼上您部署的 Google Apps Script Web App URL ======
-    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbybLbul7CP0Y5petOcc6kaq41Mc97AdE5hohZhj5tfT3MReXTnwdVsHz2QATOMNwCkf4Q/exec";
+    const GAS_API_URL = "https://script.google.com/macros/s/AKfycby6HDBzVEpiJnFok-8mfMTdEMIXJuTV2QqnZpzCvBXmqHimRWa6krQJzeTfIMH9uxBfmg/exec";
+    const TRIBUTE_COOLDOWN_MS = 30000; // 30 秒防連點冷卻
 
     // ====== 預設資料（當尚未填入 GAS_API_URL 或連線失敗時作為預覽備援） ======
     let tributes = [
@@ -610,7 +620,6 @@
       }
     ];
 
-    // 新增：主題精選輪播預設資料
     let featuredData = [
       {
         tag: "主題精選",
@@ -646,6 +655,12 @@
     let currentSubTab = 'soup';
     let filteredArticles = [];
 
+    // ====== 安全圖片網址檢查（僅允許 http/https） ======
+    function safeImageUrl(url) {
+      const s = String(url || '').trim();
+      return /^https?:\/\//i.test(s) ? s : '';
+    }
+
     // ====== 資料欄位標準化（對應 Google Sheets 中文表頭） ======
     function normalizeSoup(row) {
       return {
@@ -672,7 +687,7 @@
         title: row['標題'] || row['主題標題'] || row.title || '無標題',
         date: row['日期'] || row['發布日期'] || row['期別'] || row.date || '',
         content: row['內容'] || row['內文'] || row['摘要'] || row['內文（純文字）'] || row.content || '',
-        image: row['圖片網址'] || row['圖片'] || row.image || ''
+        image: safeImageUrl(row['圖片網址'] || row['圖片'] || row.image || '')
       };
     }
 
@@ -681,7 +696,8 @@
         title: row['標題'] || row.title || '無標題',
         date: row['發布日期'] || row.date || '',
         tag: row['標籤'] || row.tag || '惠子的慢活微光',
-        content: row['內文（純文字）'] || row.content || ''
+        content: row['內文（純文字）'] || row.content || '',
+        image: safeImageUrl(row['圖片網址'] || row['圖片'] || row.image || '')
       };
     }
 
@@ -760,7 +776,7 @@
       if (found) openReader(found);
     }
 
-    // ====== 追思文留言（已移除審核機制，送出立即顯示） ======
+    // ====== 追思文留言（立即公開 + 30 秒防連點） ======
     function renderTributes() {
       const wall = document.getElementById("tributeWall");
       if (!tributes.length) {
@@ -780,6 +796,14 @@
 
     async function submitTribute(e) {
       e.preventDefault();
+      const lastSent = Number(localStorage.getItem('huizi_last_tribute_ts') || '0');
+      const nowMs = Date.now();
+      if (nowMs - lastSent < TRIBUTE_COOLDOWN_MS) {
+        const waitSec = Math.ceil((TRIBUTE_COOLDOWN_MS - (nowMs - lastSent)) / 1000);
+        showToast(`留言送出太頻繁囉，請稍候 ${waitSec} 秒再試`);
+        return;
+      }
+
       const name = document.getElementById("tributeName").value.trim() || "匿名朋友";
       const text = document.getElementById("tributeMsg").value.trim();
       const btn = document.getElementById("submitTributeBtn");
@@ -791,6 +815,7 @@
         tributes.unshift({ name, text, date: isoDate });
         renderTributes();
         document.getElementById("tributeForm").reset();
+        localStorage.setItem('huizi_last_tribute_ts', String(nowMs));
         showToast("（預覽模式）留言已立即顯示於留言牆！");
         return;
       }
@@ -808,6 +833,7 @@
         tributes.unshift({ name, text, date: isoDate });
         renderTributes();
         document.getElementById("tributeForm").reset();
+        localStorage.setItem('huizi_last_tribute_ts', String(nowMs));
         showToast(data.message || "謝謝您的留言！已成功發佈於追思留言牆。");
       } catch (err) {
         console.error(err);
@@ -818,7 +844,7 @@
       }
     }
 
-    // ====== 第二單元：資料庫渲染（含主題精選輪播） ======
+    // ====== 第二單元：資料庫渲染 ======
     function switchSubTab(tab, btn) {
       currentSubTab = tab;
       document.querySelectorAll(".sub-tab").forEach(b => b.classList.remove("active"));
@@ -923,6 +949,18 @@
       document.getElementById("readerTitle").textContent = article.title;
       document.getElementById("readerDate").textContent = article.date;
       document.getElementById("readerBody").textContent = article.content;
+
+      const imgEl = document.getElementById("readerImg");
+      const safeUrl = safeImageUrl(article.image);
+      if (safeUrl) {
+        imgEl.src = safeUrl;
+        imgEl.alt = article.title;
+        imgEl.classList.remove("hidden");
+      } else {
+        imgEl.src = "";
+        imgEl.classList.add("hidden");
+      }
+
       openModal("readerModal");
     }
 
