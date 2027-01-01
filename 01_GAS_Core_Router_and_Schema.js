@@ -134,6 +134,12 @@ function initTpdaDatabase() {
   });
 }
 
+function initAllTpdaDatabases() {
+  const core = initTpdaDatabase();
+  const task = (typeof initTaskManagementDatabase === 'function') ? initTaskManagementDatabase() : null;
+  return { ok: true, core: core, task: task };
+}
+
 function getSheet_(sheetName) {
   const ss = getSpreadsheet_();
   let sh = ss.getSheetByName(sheetName);
@@ -280,7 +286,7 @@ function handleMemberPhoneLogin_(payload) {
   const phone = normalizePhone_(payload.phone);
   if (!name || !phone) throw new Error('請輸入姓名與登記手機號碼');
 
-  const roles = readSheetObjects_(TPDA_CONFIG.SHEETS.ROLES).filter((r) => r['狀態'] !== '停用');
+  const roles = readSheetObjects_(TPDA_CONFIG.SHEETS.ROLES).filter((r) => r['狀態'] !== '停用' && r['狀態'] !== '待審核');
   const members = readSheetObjects_(TPDA_CONFIG.SHEETS.MEMBERS).filter((m) => m['狀態'] !== '已刪除');
 
   const matchedRole = roles.find((r) => String(r['姓名']).trim() === name && normalizePhone_(r['手機號碼']) === phone);
@@ -313,7 +319,7 @@ function handleAuthUser_(payload) {
   if (payload.accessToken) {
     const lineUser = verifyLineAccessToken_(payload.accessToken);
     if (!lineUser) return { ok: false, message: 'LINE 登入已過期' };
-    const roles = readSheetObjects_(TPDA_CONFIG.SHEETS.ROLES).filter((r) => r['狀態'] !== '停用');
+    const roles = readSheetObjects_(TPDA_CONFIG.SHEETS.ROLES).filter((r) => r['狀態'] !== '停用' && r['狀態'] !== '待審核');
     const matchedRole = roles.find((r) => String(r['LINE_UID']) === String(lineUser.lineUid));
     return {
       ok: true,
@@ -326,7 +332,7 @@ function handleAuthUser_(payload) {
 }
 
 function authenticateAdmin_(payload) {
-  const roles = readSheetObjects_(TPDA_CONFIG.SHEETS.ROLES).filter((r) => r['狀態'] !== '停用');
+  const roles = readSheetObjects_(TPDA_CONFIG.SHEETS.ROLES).filter((r) => r['狀態'] !== '停用' && r['狀態'] !== '待審核');
   const props = PropertiesService.getScriptProperties();
 
   // 1. 免 LINE 手機 sessionToken 驗證
@@ -428,6 +434,7 @@ function doPost(e) {
     switch (action) {
       case 'memberLogin': return jsonResponse_(handleMemberPhoneLogin_(payload));
       case 'authUser': return jsonResponse_(handleAuthUser_(payload));
+      case 'TASK_BIND_USER': return jsonResponse_(handleTaskBindUser_(payload));
       case 'AI_GUIDED_QA': return jsonResponse_(handleAiGuidedQa_(payload));
       case 'PUBLIC_EVENT_REGISTER': return jsonResponse_(handlePublicEventRegister_(payload));
       case 'PUBLIC_EVENT_CHECKIN': return jsonResponse_(handlePublicEventCheckin_(payload));
@@ -439,6 +446,12 @@ function doPost(e) {
 
     // 受保護的後台管理 API
     const actor = authenticateAdmin_(payload);
+
+    // 帕促會任務與專案管理系統路由（04_GAS_Task_Project_Management.gs）
+    if (action.startsWith('TASK_') && typeof routeTaskActions_ === 'function') {
+      const taskResult = routeTaskActions_(action, payload, actor);
+      if (taskResult !== null) return jsonResponse_(taskResult);
+    }
 
     switch (action) {
       case 'ADMIN_GET_DASHBOARD': return jsonResponse_(handleAdminGetDashboard_(actor));
