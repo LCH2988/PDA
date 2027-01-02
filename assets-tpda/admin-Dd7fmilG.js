@@ -1,0 +1,1 @@
+import{R as t,j as e,a as o}from"./index-BJvtLhY5.js";import{A as r}from"./App-Cc0cratn.js";t.createRoot(document.getElementById("root")).render(e.jsx(o.StrictMode,{children:e.jsx(r,{mode:"admin"})}));
