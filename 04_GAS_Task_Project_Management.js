@@ -1250,11 +1250,22 @@ function handleTaskArchiveItem_(payload, actor) {
     const confidentiality = payload.confidentiality || item['機密等級'] || '公開';
     const unlockDate = computeRetentionUnlockDate_(retention, now);
 
-    // 擷取討論串與正式決議
+    // 擷取討論串與正式決議（若為專案結案，連同底下所有子任務之討論一併納入永久智庫）
+    const childTasks = sourceType === 'PROJECT'
+      ? readTaskObjects_(TASK_SHEETS.TASKS).filter((t) => String(t['所屬專案編號']) === sourceId && t['狀態'] !== '已刪除')
+      : [];
+    const targetIds = new Set([sourceId].concat(childTasks.map((t) => String(t['任務編號']))));
     const discussions = readTaskObjects_(TASK_SHEETS.DISCUSSIONS)
-      .filter((m) => m['狀態'] !== '已刪除' && String(m['目標編號']) === sourceId);
+      .filter((m) => m['狀態'] !== '已刪除' && targetIds.has(String(m['目標編號'])));
     const decisions = discussions.filter((m) => m['是否為正式決議'] === true || String(m['是否為正式決議']) === 'true');
-    const decisionSummary = decisions.map((m, i) => `${i + 1}. [${m['發言者姓名']}] ${m['內容']}`).join('\n') || '（無標記正式決議）';
+    const customSummary = String(payload.summary || '').trim();
+    const customActions = String(payload.actionItems || '').trim();
+    const decisionLines = decisions.map((m, i) => `${i + 1}. [${m['發言者姓名']}] ${m['內容']}`).join('\n');
+    const combinedSummary = [
+      customSummary ? `【結案摘要】\n${customSummary}` : '',
+      customActions ? `【決策與行動方案】\n${customActions}` : '',
+      decisionLines ? `【討論正式決議】\n${decisionLines}` : ''
+    ].filter(Boolean).join('\n\n') || '（已結案歸檔封存）';
 
     // 產出結案快照 PDF 並存 Drive
     const folderCat = retention === '永久' ? '99_永久保存重要法務檔'
@@ -1280,8 +1291,8 @@ function handleTaskArchiveItem_(payload, actor) {
             <tr><th>法定保存年限</th><td>${retention}（最早可銷毀日：${unlockDate}）</td></tr>
             <tr><th>歸檔執行 / 核准</th><td>${actor.name}（${formatDateTime_(now)}）</td></tr>
           </table>
-          <h3>⭐ 正式決議彙整</h3>
-          <div class="box">${decisionSummary}</div>
+          <h3>📝 結案摘要、決策與行動方案</h3>
+          <div class="box">${combinedSummary}</div>
           <h3>💬 完整討論與動態紀錄（共 ${discussions.length} 則）</h3>
           <div class="box">${discussions.map((d) => `[${d['建立時間']}] ${d['發言者姓名']}（${d['留言類型']}）：${d['內容']}`).join('\n') || '無紀錄'}</div>
         </body></html>`;
@@ -1309,7 +1320,7 @@ function handleTaskArchiveItem_(payload, actor) {
       機密權限等級: confidentiality,
       Drive資料夾URL: folderObj ? folderObj.url : (item['Drive資料夾URL'] || ''),
       結案快照PDF連結: pdfUrl,
-      決議摘要: decisionSummary.slice(0, 500),
+      決議摘要: combinedSummary.slice(0, 1500),
       歸檔執行人: actor.name,
       核准人: payload.approver || actor.name,
       狀態: '已歸檔鎖定',
@@ -1322,9 +1333,40 @@ function handleTaskArchiveItem_(payload, actor) {
       : { 狀態: '已歸檔', 進度百分比: 100, 最後更新時間: formatDateTime_(now) }
     );
 
-    appendSystemDiscussion_(sourceType, sourceId, actor, `已完成正式結案歸檔（歸檔編號：${archiveId}，保存年限：${retention}）`);
-    writeAuditLog_(actor.name, actor.role, 'TASK_ARCHIVE', sourceId, `${archiveId} 保存${retention}`, 'OK');
-    return { ok: true, archiveId: archiveId, pdfUrl: pdfUrl, driveUrl: folderObj ? folderObj.url : '' };
+    // 結案聯動機制：若為專案結案，同步自動鎖定底下所有未歸檔子任務
+    let lockedChildCount = 0;
+    if (sourceType === 'PROJECT' && childTasks.length > 0) {
+      childTasks.forEach((ct) => {
+        if (ct['狀態'] !== '已歸檔') {
+          updateTaskRowByKey_(TASK_SHEETS.TASKS, '任務編號', ct['任務編號'], {
+            狀態: '已歸檔',
+            最後更新時間: formatDateTime_(now)
+          });
+          lockedChildCount++;
+        }
+      });
+    }
+
+    appendSystemDiscussion_(sourceType, sourceId, actor, `已完成正式結案歸檔（歸檔編號：${archiveId}，保存年限：${retention}${lockedChildCount ? `，同步鎖定 ${lockedChildCount} 項子任務` : ''}）`);
+    writeAuditLog_(actor.name, actor.role, 'TASK_ARCHIVE', sourceId, `${archiveId} 保存${retention} 聯動鎖定${lockedChildCount}`, 'OK');
+    return { ok: true, archiveId: archiveId, pdfUrl: pdfUrl, driveUrl: folderObj ? folderObj.url : '', lockedChildCount: lockedChildCount };
+  });
+}
+
+function handleTaskDeleteItem_(payload, actor) {
+  requireRole_(actor, ['ADM_MASTER', 'SEC_LEAD'], '僅最高管理員或秘書長可刪除錯誤登錄之項目。');
+  const sourceType = String(payload.sourceType || 'TASK').toUpperCase();
+  const sourceId = String(payload.sourceId || '').trim();
+  if (!sourceId) throw new Error('缺少刪除項目編號');
+  return withScriptLock_(() => {
+    const sheet = sourceType === 'PROJECT' ? TASK_SHEETS.PROJECTS : TASK_SHEETS.TASKS;
+    const keyCol = sourceType === 'PROJECT' ? '專案編號' : '任務編號';
+    const item = readTaskObjects_(sheet).find((r) => String(r[keyCol]) === sourceId);
+    if (!item) throw new Error('找不到項目：' + sourceId);
+    if (item['狀態'] === '已歸檔') throw new Error('已歸檔鎖定之法定保存項目禁止刪除。');
+    updateTaskRowByKey_(sheet, keyCol, sourceId, { 狀態: '已刪除' });
+    writeAuditLog_(actor.name, actor.role, 'TASK_DELETE_' + sourceType, sourceId, '管理員軟刪除', 'OK');
+    return { ok: true, id: sourceId };
   });
 }
 
@@ -1497,6 +1539,8 @@ function routeTaskActions_(action, payload, actor) {
       return handleTaskToggleDecision_(payload, actor);
     case 'TASK_ARCHIVE_ITEM':
       return handleTaskArchiveItem_(payload, actor);
+    case 'TASK_DELETE_ITEM':
+      return handleTaskDeleteItem_(payload, actor);
     case 'TASK_UNLOCK_ARCHIVE':
       return handleTaskUnlockArchive_(payload, actor);
     case 'TASK_LOG_BROADCAST':
