@@ -435,6 +435,7 @@ function doPost(e) {
       case 'memberLogin': return jsonResponse_(handleMemberPhoneLogin_(payload));
       case 'authUser': return jsonResponse_(handleAuthUser_(payload));
       case 'TASK_BIND_USER': return jsonResponse_(handleTaskBindUser_(payload));
+      case 'TASK_QUICK_LOGIN': return jsonResponse_(handleTaskQuickLogin_(payload));
       case 'AI_GUIDED_QA': return jsonResponse_(handleAiGuidedQa_(payload));
       case 'PUBLIC_EVENT_REGISTER': return jsonResponse_(handlePublicEventRegister_(payload));
       case 'PUBLIC_EVENT_CHECKIN': return jsonResponse_(handlePublicEventCheckin_(payload));

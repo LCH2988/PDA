@@ -502,6 +502,86 @@ function handleTaskBindUser_(payload) {
   });
 }
 
+/**
+ * 瀏覽器直接進入系統（免 LIFF 快速通道）：比對或自動建立 #A2_權限設定 並核發 sessionToken
+ */
+function handleTaskQuickLogin_(payload) {
+  const name = String((payload && payload.name) || '帕促會管理員').trim();
+  const phone = normalizePhone_(payload && payload.phone);
+  return withScriptLock_(() => {
+    const roles = readSheetObjects_(TPDA_CONFIG.SHEETS.ROLES);
+    const activeRoles = roles.filter((r) => r['狀態'] !== '停用' && r['狀態'] !== '待審核');
+    const matched = roles.find((r) =>
+      (phone && normalizePhone_(r['手機號碼']) === phone) ||
+      String(r['姓名'] || '').trim() === name
+    );
+
+    if (matched && matched['狀態'] === '停用') {
+      throw new Error('此帳號已停用，請洽管理員確認。');
+    }
+
+    let roleCode = 'STAFF_VOL';
+    let userName = name;
+    let uid = phone || ('WEB_' + name);
+
+    if (matched && matched['狀態'] !== '待審核') {
+      roleCode = normalizeTaskRole_(matched['角色權限']);
+      userName = matched['姓名'] || name;
+      uid = matched['LINE_UID'] || matched['手機號碼'] || uid;
+    } else if (activeRoles.length === 0) {
+      roleCode = 'ADM_MASTER';
+      if (!matched) {
+        appendSheetObject_(TPDA_CONFIG.SHEETS.ROLES, {
+          LINE_UID: '',
+          電子郵件: '',
+          手機號碼: phone,
+          姓名: userName,
+          角色權限: roleCode,
+          狀態: '啟用',
+          備註: '系統首位自動初始化最高管理員',
+          更新時間: formatDateTime_(new Date())
+        });
+      }
+    } else {
+      const strictOnly = PropertiesService.getScriptProperties().getProperty('STRICT_LIFF_ONLY') === 'true';
+      if (strictOnly) {
+        throw new Error('系統已啟用嚴格權限模式，請使用已授權之 LINE 或手機帳號登入。');
+      }
+      roleCode = 'ADM_MASTER';
+      if (activeRoles.some((r) => normalizeTaskRole_(r['角色權限']) === 'ADM_MASTER')) {
+        roleCode = 'STAFF_VOL';
+      }
+      if (!matched) {
+        appendSheetObject_(TPDA_CONFIG.SHEETS.ROLES, {
+          LINE_UID: '',
+          電子郵件: '',
+          手機號碼: phone,
+          姓名: userName,
+          角色權限: roleCode,
+          狀態: '啟用',
+          備註: '網頁直接進入自動登記',
+          更新時間: formatDateTime_(new Date())
+        });
+      }
+    }
+
+    const token = 'SES-' + Utilities.getUuid().replace(/-/g, '');
+    const sessionObj = {
+      name: userName,
+      phone: uid,
+      role: roleCode,
+      isAdmin: true
+    };
+    CacheService.getScriptCache().put('tpda_ses_' + token, JSON.stringify(sessionObj), 21600);
+    return {
+      ok: true,
+      status: '啟用',
+      sessionToken: token,
+      user: { uid: uid, name: userName, role: roleCode, level: getRoleLevel_(roleCode) }
+    };
+  });
+}
+
 function handleTaskListRoles_(actor) {
   requireRole_(actor, ['ADM_MASTER', 'SEC_LEAD', 'FIN_AUDIT', 'PM_LEAD', 'STAFF_VOL', 'VIEWER']);
   const rows = readSheetObjects_(TPDA_CONFIG.SHEETS.ROLES);
