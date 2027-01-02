@@ -21,7 +21,8 @@ const TASK_SHEETS = Object.freeze({
   TEMPLATES: '#T3_固定任務範本',
   DISCUSSIONS: '#T4_任務討論串',
   ARCHIVES: '#T5_資料歸檔清冊',
-  BROADCASTS: '#T6_進度推播紀錄'
+  BROADCASTS: '#T6_進度推播紀錄',
+  VAULT: '#T7_文件館與相簿'
 });
 
 const TASK_SHEET_SCHEMAS = Object.freeze({
@@ -29,14 +30,14 @@ const TASK_SHEET_SCHEMAS = Object.freeze({
     '專案編號', '專案名稱', '專案類別', '專案目標', '專案負責人UID', '專案負責人姓名',
     '協辦成員JSON', '專案可見權限', '預計開始日', '預計結束日', '預算金額',
     '完成百分比', '狀態', '關聯活動或財務代碼', 'Drive資料夾ID', 'Drive資料夾URL',
-    '建立者', '建立時間', '更新時間'
+    '建立者', '建立時間', '更新時間', '附件清單JSON'
   ],
   '#T2_任務清單': [
     '任務編號', '所屬專案編號', '來源範本編號', '任務標題', '任務類別', '任務說明與SOP',
     '主管機關', '法令依據', '優先級', '主責人UID', '主責人姓名', '協辦人JSON',
     '覆核人UID', '覆核人姓名', '截止日期', '進度百分比', '檢核清單JSON',
     '狀態', '機密等級', '保存年限', 'Drive資料夾ID', 'Drive資料夾URL',
-    '最新進度摘要', '建立者', '建立時間', '最後更新時間'
+    '最新進度摘要', '建立者', '建立時間', '最後更新時間', '附件清單JSON'
   ],
   '#T3_固定任務範本': [
     '範本編號', '範本分類', '任務標題', '主管機關', '法令依據', '執行SOP',
@@ -56,6 +57,12 @@ const TASK_SHEET_SCHEMAS = Object.freeze({
   '#T6_進度推播紀錄': [
     '推播編號', '目標類型', '目標編號', '目標名稱', '傳送方式', '目標對象',
     '進度快照', '推播摘要', '發送者UID', '發送者姓名', '發送結果', '發送時間'
+  ],
+  '#T7_文件館與相簿': [
+    '項目編號', '專區類型', '父項目編號', '項目名稱', '分類標籤',
+    '內容說明', '封面縮圖URL', '附件清單JSON',
+    '權限模式', '管制方式', '存取密碼雜湊', '授權人員JSON',
+    '排序', '狀態', '建立者UID', '建立者姓名', '建立時間', '更新時間'
   ]
 });
 
@@ -114,12 +121,39 @@ function safeJsonParse_(str, fallback) {
   try { return JSON.parse(String(str)); } catch (e) { return fallback; }
 }
 
+function ensureTaskSheetHeaders_(sh, sheetName) {
+  const expected = TASK_SHEET_SCHEMAS[sheetName];
+  if (!expected || !sh) return;
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, expected.length).setValues([expected]);
+    sh.getRange(1, 1, 1, expected.length)
+      .setFontWeight('bold')
+      .setBackground('#0F766E')
+      .setFontColor('#FFFFFF');
+    sh.setFrozenRows(1);
+    return;
+  }
+  const lastCol = Math.max(1, sh.getLastColumn());
+  const current = sh.getRange(1, 1, 1, lastCol).getValues()[0].map((h) => String(h).trim());
+  const missing = expected.filter((h) => !current.includes(h));
+  if (missing.length > 0) {
+    const startCol = lastCol + 1;
+    sh.getRange(1, startCol, 1, missing.length).setValues([missing]);
+    sh.getRange(1, startCol, 1, missing.length)
+      .setFontWeight('bold')
+      .setBackground('#0F766E')
+      .setFontColor('#FFFFFF');
+  }
+}
+
 function getTaskSheet_(sheetName) {
   const ss = getSpreadsheet_();
   let sh = ss.getSheetByName(sheetName);
   if (!sh) {
     initTaskManagementDatabase();
     sh = ss.getSheetByName(sheetName);
+  } else {
+    ensureTaskSheetHeaders_(sh, sheetName);
   }
   return sh;
 }
@@ -191,15 +225,7 @@ function initTaskManagementDatabase() {
         sh = ss.insertSheet(name);
         created.push(name);
       }
-      if (sh.getLastRow() === 0) {
-        const headers = TASK_SHEET_SCHEMAS[name];
-        sh.getRange(1, 1, 1, headers.length).setValues([headers]);
-        sh.getRange(1, 1, 1, headers.length)
-          .setFontWeight('bold')
-          .setBackground('#0F766E')
-          .setFontColor('#FFFFFF');
-        sh.setFrozenRows(1);
-      }
+      ensureTaskSheetHeaders_(sh, name);
     });
 
     const seeded = seedDefaultTaskTemplates_();
@@ -688,6 +714,7 @@ function handleTaskGetDashboard_(actor) {
 
   const templates = readTaskObjects_(TASK_SHEETS.TEMPLATES).filter((x) => x['啟用狀態'] === '啟用');
   const archives = readTaskObjects_(TASK_SHEETS.ARCHIVES).filter((a) => a['狀態'] !== '已刪除' && canViewConfidentiality_(a['機密權限等級'], actor, '', '[]'));
+  const vault = handleTaskListVault_(actor).items;
 
   return {
     ok: true,
@@ -701,12 +728,14 @@ function handleTaskGetDashboard_(actor) {
       myTasks: myTasks.length,
       pendingReviewTasks: pendingReviewTasks.length,
       activeTemplates: templates.length,
-      archivedCount: archives.length
+      archivedCount: archives.length,
+      vaultCount: vault.length
     },
     projects: projects.reverse(),
     tasks: tasks.reverse(),
     templates: templates,
-    archives: archives.reverse()
+    archives: archives.reverse(),
+    vault: vault
   };
 }
 
@@ -729,6 +758,11 @@ function handleTaskSaveProject_(payload, actor) {
       if (existing['狀態'] === '已歸檔' && normalizeTaskRole_(actor.role) !== 'ADM_MASTER') {
         throw new Error('此專案已結案歸檔鎖定，僅最高管理員可解鎖修改。');
       }
+      const baseAssets = d['附件清單JSON'] !== undefined
+        ? (typeof d['附件清單JSON'] === 'string' ? safeJsonParse_(d['附件清單JSON'], []) : (Array.isArray(d['附件清單JSON']) ? d['附件清單JSON'] : []))
+        : safeJsonParse_(existing['附件清單JSON'], []);
+      const mergedAssets = mergeNodeAssets_(baseAssets, payload.newFiles, payload.links, 'PROJECT', existingId, actor);
+
       updateTaskRowByKey_(TASK_SHEETS.PROJECTS, '專案編號', existingId, {
         專案名稱: title,
         專案類別: d['專案類別'] || existing['專案類別'],
@@ -742,14 +776,18 @@ function handleTaskSaveProject_(payload, actor) {
         預算金額: d['預算金額'] !== undefined ? Number(d['預算金額']) || 0 : existing['預算金額'],
         狀態: d['狀態'] || existing['狀態'],
         關聯活動或財務代碼: d['關聯活動或財務代碼'] !== undefined ? d['關聯活動或財務代碼'] : existing['關聯活動或財務代碼'],
-        更新時間: now
+        更新時間: now,
+        附件清單JSON: JSON.stringify(mergedAssets)
       });
       writeAuditLog_(actor.name, actor.role, 'TASK_UPDATE_PROJECT', existingId, title, 'OK');
-      return { ok: true, id: existingId, mode: 'updated' };
+      return { ok: true, id: existingId, mode: 'updated', attachments: mergedAssets };
     }
 
     const newId = generateId_('PRJ');
     const folder = ensureArchiveSubfolder_(new Date().getFullYear(), '02_專案計畫', `${newId}_${title}`);
+    const initAssets = typeof d['附件清單JSON'] === 'string' ? safeJsonParse_(d['附件清單JSON'], []) : (Array.isArray(d['附件清單JSON']) ? d['附件清單JSON'] : []);
+    const mergedAssets = mergeNodeAssets_(initAssets, payload.newFiles, payload.links, 'PROJECT', newId, actor, folder ? folder.folder : null);
+
     appendTaskRow_(TASK_SHEETS.PROJECTS, {
       專案編號: newId,
       專案名稱: title,
@@ -769,10 +807,11 @@ function handleTaskSaveProject_(payload, actor) {
       Drive資料夾URL: folder ? folder.url : '',
       建立者: actor.name,
       建立時間: now,
-      更新時間: now
+      更新時間: now,
+      附件清單JSON: JSON.stringify(mergedAssets)
     });
     writeAuditLog_(actor.name, actor.role, 'TASK_CREATE_PROJECT', newId, title, 'OK');
-    return { ok: true, id: newId, mode: 'created', driveUrl: folder ? folder.url : '' };
+    return { ok: true, id: newId, mode: 'created', driveUrl: folder ? folder.url : '', attachments: mergedAssets };
   });
 }
 
@@ -810,6 +849,10 @@ function handleTaskSaveTask_(payload, actor) {
       const checklistStr = typeof d['檢核清單JSON'] === 'string'
         ? d['檢核清單JSON']
         : JSON.stringify(d['檢核清單JSON'] || safeJsonParse_(existing['檢核清單JSON'], []));
+      const baseAssets = d['附件清單JSON'] !== undefined
+        ? (typeof d['附件清單JSON'] === 'string' ? safeJsonParse_(d['附件清單JSON'], []) : (Array.isArray(d['附件清單JSON']) ? d['附件清單JSON'] : []))
+        : safeJsonParse_(existing['附件清單JSON'], []);
+      const mergedAssets = mergeNodeAssets_(baseAssets, payload.newFiles, payload.links, 'TASK', existingId, actor);
 
       updateTaskRowByKey_(TASK_SHEETS.TASKS, '任務編號', existingId, {
         所屬專案編號: d['所屬專案編號'] !== undefined ? d['所屬專案編號'] : existing['所屬專案編號'],
@@ -831,7 +874,8 @@ function handleTaskSaveTask_(payload, actor) {
         機密等級: d['機密等級'] || existing['機密等級'] || '公開',
         保存年限: d['保存年限'] || existing['保存年限'] || '3年',
         最新進度摘要: d['最新進度摘要'] !== undefined ? d['最新進度摘要'] : existing['最新進度摘要'],
-        最後更新時間: now
+        最後更新時間: now,
+        附件清單JSON: JSON.stringify(mergedAssets)
       });
 
       // 自動寫入系統動態至討論串
@@ -846,13 +890,16 @@ function handleTaskSaveTask_(payload, actor) {
       const projectId = d['所屬專案編號'] !== undefined ? d['所屬專案編號'] : existing['所屬專案編號'];
       const projectProgress = projectId ? recalculateProjectProgress_(projectId) : null;
       writeAuditLog_(actor.name, actor.role, 'TASK_UPDATE', existingId, `${title} (${progress}% ${status})`, 'OK');
-      return { ok: true, id: existingId, mode: 'updated', progress: progress, status: status, projectProgress: projectProgress };
+      return { ok: true, id: existingId, mode: 'updated', progress: progress, status: status, projectProgress: projectProgress, attachments: mergedAssets };
     }
 
     // 新建任務
     const newId = generateId_('TSK');
     const folderCategory = /法定|合規/.test(d['任務類別'] || '') ? '01_法定合規' : '04_常態會務與志工';
     const folder = ensureArchiveSubfolder_(new Date().getFullYear(), folderCategory, `${newId}_${title}`);
+    const initAssets = typeof d['附件清單JSON'] === 'string' ? safeJsonParse_(d['附件清單JSON'], []) : (Array.isArray(d['附件清單JSON']) ? d['附件清單JSON'] : []);
+    const mergedAssets = mergeNodeAssets_(initAssets, payload.newFiles, payload.links, 'TASK', newId, actor, folder ? folder.folder : null);
+
     appendTaskRow_(TASK_SHEETS.TASKS, {
       任務編號: newId,
       所屬專案編號: d['所屬專案編號'] || '',
@@ -879,13 +926,14 @@ function handleTaskSaveTask_(payload, actor) {
       最新進度摘要: d['最新進度摘要'] || '任務已建立',
       建立者: actor.name,
       建立時間: now,
-      最後更新時間: now
+      最後更新時間: now,
+      附件清單JSON: JSON.stringify(mergedAssets)
     });
 
     appendSystemDiscussion_('TASK', newId, actor, `建立了任務「${title}」（截止日：${d['截止日期'] || '未指定'}）`);
     const projectProgress = d['所屬專案編號'] ? recalculateProjectProgress_(d['所屬專案編號']) : null;
     writeAuditLog_(actor.name, actor.role, 'TASK_CREATE', newId, title, 'OK');
-    return { ok: true, id: newId, mode: 'created', projectProgress: projectProgress, driveUrl: folder ? folder.url : '' };
+    return { ok: true, id: newId, mode: 'created', projectProgress: projectProgress, driveUrl: folder ? folder.url : '', attachments: mergedAssets };
   });
 }
 
@@ -1119,15 +1167,20 @@ function handleTaskAddComment_(payload, actor) {
   const targetType = String(payload.targetType || 'TASK').toUpperCase();
   const targetId = String(payload.targetId || '').trim();
   const content = String(payload.content || '').trim();
-  if (!targetId || !content) throw new Error('請填寫討論內容');
+  const hasFiles = (Array.isArray(payload.files) && payload.files.length > 0) || (payload.fileBase64 && payload.fileName);
+  const hasLinks = Array.isArray(payload.links) && payload.links.length > 0;
+  if (!targetId || (!content && !hasFiles && !hasLinks)) throw new Error('請填寫討論內容或附加檔案／照片／連結');
 
   return withScriptLock_(() => {
-    const attachments = [];
-    // 若附帶 Base64 檔案則上傳至對應 Drive 資料夾
+    const newFiles = Array.isArray(payload.files) ? payload.files.slice() : [];
     if (payload.fileBase64 && payload.fileName) {
-      const uploaded = uploadTaskAttachment_(targetType, targetId, payload.fileName, payload.fileMimeType, payload.fileBase64);
-      if (uploaded) attachments.push(uploaded);
+      newFiles.push({
+        name: payload.fileName,
+        mimeType: payload.fileMimeType || '',
+        base64: payload.fileBase64
+      });
     }
+    const attachments = mergeNodeAssets_([], newFiles, payload.links, targetType, targetId, actor);
 
     const msgId = generateId_('MSG');
     const isDecision = Boolean(payload.isDecision) && getRoleLevel_(actor.role) >= ROLE_LEVELS.PM_LEAD;
@@ -1140,7 +1193,7 @@ function handleTaskAddComment_(payload, actor) {
       發言者姓名: actor.name,
       發言者角色: normalizeTaskRole_(actor.role),
       留言類型: isDecision ? '正式決議' : '一般討論',
-      內容: content,
+      內容: content || (attachments.length ? `📎 上傳了 ${attachments.length} 項附件／照片／連結` : ''),
       提及人員JSON: JSON.stringify(payload.mentions || []),
       附件清單JSON: JSON.stringify(attachments),
       是否為正式決議: isDecision,
@@ -1149,7 +1202,7 @@ function handleTaskAddComment_(payload, actor) {
       建立時間: formatDateTime_(new Date())
     });
 
-    writeAuditLog_(actor.name, actor.role, 'TASK_ADD_COMMENT', targetId, content.slice(0, 80), 'OK');
+    writeAuditLog_(actor.name, actor.role, 'TASK_ADD_COMMENT', targetId, (content || '附件留言').slice(0, 80), 'OK');
     return { ok: true, id: msgId, attachments: attachments };
   });
 }
@@ -1170,7 +1223,7 @@ function handleTaskToggleDecision_(payload, actor) {
 }
 
 /* ==========================================================================
- * 8. Google Drive 自動分夾、附件上傳與一鍵結案歸檔
+ * 8. Google Drive 自動分夾、多媒體節點附件上傳與一鍵結案歸檔
  * ========================================================================== */
 
 function getOrCreateDriveFolder_(parent, name) {
@@ -1193,31 +1246,138 @@ function ensureArchiveSubfolder_(year, categoryFolderName, itemFolderName) {
   }
 }
 
-function uploadTaskAttachment_(targetType, targetId, fileName, mimeType, base64Data) {
+function uploadTaskAttachment_(targetType, targetId, fileName, mimeType, base64Data, overrideFolder) {
   const cleanB64 = String(base64Data || '').replace(/^data:[^;]+;base64,/, '');
   if (!cleanB64) return null;
-  const blob = Utilities.newBlob(Utilities.base64Decode(cleanB64), mimeType || 'application/octet-stream', fileName);
+  const resolvedMime = mimeType || (/^data:([^;]+);base64,/.exec(String(base64Data || '')) || [])[1] || 'application/octet-stream';
+  const blob = Utilities.newBlob(Utilities.base64Decode(cleanB64), resolvedMime, fileName || '未命名附件');
 
-  const sheet = targetType === 'PROJECT' ? TASK_SHEETS.PROJECTS : TASK_SHEETS.TASKS;
-  const keyCol = targetType === 'PROJECT' ? '專案編號' : '任務編號';
-  const item = readTaskObjects_(sheet).find((r) => String(r[keyCol]) === String(targetId));
-
-  let folder = null;
-  if (item && item['Drive資料夾ID']) {
-    try { folder = DriveApp.getFolderById(item['Drive資料夾ID']); } catch (e) { folder = null; }
-  }
+  let folder = overrideFolder || null;
   if (!folder) {
-    const created = ensureArchiveSubfolder_(new Date().getFullYear(), '04_常態會務與志工', `${targetId}_附件`);
-    folder = created ? created.folder : DriveApp.getRootFolder();
+    if (targetType === 'VAULT') {
+      const created = ensureArchiveSubfolder_(new Date().getFullYear(), '05_文件館與相簿', `${targetId}_館藏`);
+      folder = created ? created.folder : DriveApp.getRootFolder();
+    } else {
+      const sheet = targetType === 'PROJECT' ? TASK_SHEETS.PROJECTS : TASK_SHEETS.TASKS;
+      const keyCol = targetType === 'PROJECT' ? '專案編號' : '任務編號';
+      const item = readTaskObjects_(sheet).find((r) => String(r[keyCol]) === String(targetId));
+      if (item && item['Drive資料夾ID']) {
+        try { folder = DriveApp.getFolderById(item['Drive資料夾ID']); } catch (e) { folder = null; }
+      }
+      if (!folder) {
+        const created = ensureArchiveSubfolder_(new Date().getFullYear(), '04_常態會務與志工', `${targetId}_附件`);
+        folder = created ? created.folder : DriveApp.getRootFolder();
+      }
+    }
   }
 
   const file = folder.createFile(blob);
+  const isImage = /^image\//i.test(resolvedMime) || /\.(png|jpe?g|gif|webp|bmp)$/i.test(String(fileName || ''));
+  try {
+    if (typeof file.setSharing === 'function') {
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    }
+  } catch (e) {
+    // 網域原則限制公開連結時略過，維持 Drive 原權限
+  }
+  const fid = file.getId();
   return {
+    id: generateId_('ATT'),
+    driveId: fid,
+    kind: isImage ? 'photo' : 'file',
     name: file.getName(),
+    mimeType: resolvedMime,
     url: file.getUrl(),
-    id: file.getId(),
+    thumbUrl: isImage ? `https://drive.google.com/thumbnail?id=${fid}&sz=w800` : '',
+    downloadUrl: `https://drive.google.com/uc?export=download&id=${fid}`,
     uploadedAt: formatDateTime_(new Date())
   };
+}
+
+function mergeNodeAssets_(existingList, newFiles, links, targetType, targetId, actor, overrideFolder) {
+  const out = Array.isArray(existingList) ? existingList.slice() : [];
+  if (Array.isArray(newFiles)) {
+    newFiles.forEach((f) => {
+      if (!f || !f.base64 || !f.name) return;
+      const uploaded = uploadTaskAttachment_(targetType, targetId, f.name, f.mimeType, f.base64, overrideFolder);
+      if (uploaded) {
+        if (f.kind === 'photo' || f.kind === 'file') uploaded.kind = f.kind;
+        if (f.caption) uploaded.caption = String(f.caption).slice(0, 200);
+        uploaded.uploadedBy = actor ? actor.name : '';
+        out.push(uploaded);
+      }
+    });
+  }
+  if (Array.isArray(links)) {
+    links.forEach((lk) => {
+      if (!lk || !lk.url) return;
+      const url = String(lk.url).trim();
+      if (!/^https?:\/\//i.test(url)) return;
+      out.push({
+        id: lk.id || generateId_('LNK'),
+        kind: lk.kind === 'photo' ? 'photo' : 'link',
+        name: String(lk.name || url).trim().slice(0, 120),
+        url: url,
+        thumbUrl: lk.kind === 'photo' ? url : '',
+        downloadUrl: url,
+        uploadedBy: actor ? actor.name : '',
+        uploadedAt: formatDateTime_(new Date())
+      });
+    });
+  }
+  return out;
+}
+
+function handleTaskAddNodeAsset_(payload, actor) {
+  requireRole_(actor, ['ADM_MASTER', 'SEC_LEAD', 'FIN_AUDIT', 'PM_LEAD', 'STAFF_VOL'], '唯讀角色不可新增節點附件。');
+  const targetType = String(payload.targetType || 'TASK').toUpperCase();
+  const targetId = String(payload.targetId || '').trim();
+  if (!targetId) throw new Error('缺少目標編號');
+
+  return withScriptLock_(() => {
+    const sheet = targetType === 'PROJECT' ? TASK_SHEETS.PROJECTS : TASK_SHEETS.TASKS;
+    const keyCol = targetType === 'PROJECT' ? '專案編號' : '任務編號';
+    const item = readTaskObjects_(sheet).find((r) => String(r[keyCol]) === targetId);
+    if (!item) throw new Error('找不到目標項目：' + targetId);
+    if (item['狀態'] === '已歸檔' && normalizeTaskRole_(actor.role) !== 'ADM_MASTER') {
+      throw new Error('已結案歸檔項目已鎖定，不可再變更附件。');
+    }
+
+    const current = safeJsonParse_(item['附件清單JSON'], []);
+    const merged = mergeNodeAssets_(current, payload.files, payload.links, targetType, targetId, actor);
+    const timeCol = targetType === 'PROJECT' ? '更新時間' : '最後更新時間';
+    const patch = { 附件清單JSON: JSON.stringify(merged) };
+    patch[timeCol] = formatDateTime_(new Date());
+    updateTaskRowByKey_(sheet, keyCol, targetId, patch);
+    writeAuditLog_(actor.name, actor.role, 'TASK_ADD_NODE_ASSET', targetId, `附件總數：${merged.length}`, 'OK');
+    return { ok: true, id: targetId, attachments: merged };
+  });
+}
+
+function handleTaskRemoveNodeAsset_(payload, actor) {
+  requireRole_(actor, ['ADM_MASTER', 'SEC_LEAD', 'PM_LEAD', 'STAFF_VOL'], '權限不足，無法移除附件。');
+  const targetType = String(payload.targetType || 'TASK').toUpperCase();
+  const targetId = String(payload.targetId || '').trim();
+  const assetId = String(payload.assetId || '').trim();
+  if (!targetId || !assetId) throw new Error('缺少目標編號或附件編號');
+
+  return withScriptLock_(() => {
+    const sheet = targetType === 'PROJECT' ? TASK_SHEETS.PROJECTS : TASK_SHEETS.TASKS;
+    const keyCol = targetType === 'PROJECT' ? '專案編號' : '任務編號';
+    const item = readTaskObjects_(sheet).find((r) => String(r[keyCol]) === targetId);
+    if (!item) throw new Error('找不到目標項目：' + targetId);
+    if (item['狀態'] === '已歸檔' && normalizeTaskRole_(actor.role) !== 'ADM_MASTER') {
+      throw new Error('已歸檔項目鎖定，禁止刪除附件。');
+    }
+    const current = safeJsonParse_(item['附件清單JSON'], []);
+    const next = current.filter((a) => String(a.id || a.driveId || a.url) !== assetId);
+    const timeCol = targetType === 'PROJECT' ? '更新時間' : '最後更新時間';
+    const patch = { 附件清單JSON: JSON.stringify(next) };
+    patch[timeCol] = formatDateTime_(new Date());
+    updateTaskRowByKey_(sheet, keyCol, targetId, patch);
+    writeAuditLog_(actor.name, actor.role, 'TASK_REMOVE_NODE_ASSET', targetId, assetId, 'OK');
+    return { ok: true, id: targetId, attachments: next };
+  });
 }
 
 function computeRetentionUnlockDate_(retentionLabel, baseDate) {
@@ -1513,6 +1673,266 @@ function handleTaskListAuditLogs_(actor) {
 }
 
 /* ==========================================================================
+ * 9B. 文件館與相簿專區 (#T7_文件館與相簿)：支援子項目、開放(唯讀可下載)與管制(密碼/指定人員)
+ * ========================================================================== */
+
+function hashVaultPassword_(rawPassword, salt) {
+  const pwd = String(rawPassword || '');
+  if (!pwd) return '';
+  const input = `TPDA_VAULT_V1::${String(salt || '')}::${pwd}`;
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, input, Utilities.Charset.UTF_8);
+  return digest.map((b) => (b < 0 ? b + 256 : b).toString(16).padStart(2, '0')).join('');
+}
+
+function isVaultManager_(item, actor) {
+  const role = normalizeTaskRole_(actor && actor.role);
+  if (role === 'ADM_MASTER' || role === 'SEC_LEAD') return true;
+  if (item && role === 'PM_LEAD') {
+    if (String(item['建立者UID'] || '') && String(item['建立者UID']) === String(actor.uid)) return true;
+    if (String(item['建立者姓名'] || '') && String(item['建立者姓名']) === String(actor.name)) return true;
+  }
+  return false;
+}
+
+function isActorInVaultMembers_(item, actor) {
+  const members = safeJsonParse_(item['授權人員JSON'], []);
+  if (!Array.isArray(members) || members.length === 0) return false;
+  return members.some((m) => {
+    const mUid = String((m && (m.uid || m.lineUid)) || '').trim();
+    const mName = String((typeof m === 'string' ? m : (m && m.name)) || '').trim();
+    return (mUid && mUid === String(actor.uid || '')) || (mName && mName === String(actor.name || ''));
+  });
+}
+
+function formatVaultItemForClient_(item, actor, forceUnlocked) {
+  const canManage = isVaultManager_(item, actor);
+  const accessMode = String(item['權限模式'] || 'OPEN').toUpperCase(); // OPEN | RESTRICTED
+  const restrictType = String(item['管制方式'] || 'PASSWORD').toUpperCase(); // PASSWORD | MEMBERS | BOTH
+  const hasPassword = Boolean(String(item['存取密碼雜湊'] || '').trim());
+  const members = safeJsonParse_(item['授權人員JSON'], []);
+  const inMembers = isActorInVaultMembers_(item, actor);
+  const isCreator = (String(item['建立者UID'] || '') && String(item['建立者UID']) === String(actor.uid)) ||
+    (String(item['建立者姓名'] || '') && String(item['建立者姓名']) === String(actor.name));
+
+  let unlocked = false;
+  if (accessMode === 'OPEN') {
+    unlocked = true;
+  } else if (forceUnlocked || canManage || isCreator) {
+    unlocked = true;
+  } else if (restrictType === 'MEMBERS' && inMembers) {
+    unlocked = true;
+  } else if (restrictType === 'BOTH' && inMembers) {
+    unlocked = true;
+  }
+
+  const allAttachments = safeJsonParse_(item['附件清單JSON'], []);
+  const canPasswordUnlock = accessMode === 'RESTRICTED' && (restrictType === 'PASSWORD' || restrictType === 'BOTH') && hasPassword;
+
+  return {
+    項目編號: item['項目編號'],
+    專區類型: item['專區類型'] || 'DOC',
+    父項目編號: item['父項目編號'] || '',
+    項目名稱: item['項目名稱'] || '',
+    分類標籤: item['分類標籤'] || '',
+    封面縮圖URL: unlocked ? (item['封面縮圖URL'] || '') : '',
+    內容說明: unlocked ? (item['內容說明'] || '') : '',
+    附件清單JSON: unlocked ? JSON.stringify(allAttachments) : '[]',
+    assetCount: allAttachments.length,
+    photoCount: allAttachments.filter((a) => a.kind === 'photo').length,
+    權限模式: accessMode,
+    管制方式: accessMode === 'RESTRICTED' ? restrictType : '',
+    hasPassword: hasPassword,
+    授權人員JSON: canManage ? JSON.stringify(members) : JSON.stringify(members.map((m) => ({ name: typeof m === 'string' ? m : (m.name || '') }))),
+    memberCount: members.length,
+    排序: Number(item['排序']) || 0,
+    狀態: item['狀態'] || '正常',
+    建立者姓名: item['建立者姓名'] || '',
+    建立時間: item['建立時間'] || '',
+    更新時間: item['更新時間'] || '',
+    locked: !unlocked,
+    canPasswordUnlock: canPasswordUnlock,
+    canView: unlocked,
+    canDownload: unlocked,
+    canEdit: canManage,
+    canDelete: canManage
+  };
+}
+
+function handleTaskListVault_(actor) {
+  const rows = readTaskObjects_(TASK_SHEETS.VAULT).filter((r) => r['狀態'] !== '已刪除');
+  const items = rows.map((r) => formatVaultItemForClient_(r, actor, false));
+  items.sort((a, b) => (a['排序'] - b['排序']) || String(b['更新時間'] || '').localeCompare(String(a['更新時間'] || '')));
+  return { ok: true, items: items };
+}
+
+function handleTaskSaveVault_(payload, actor) {
+  requireRole_(actor, ['ADM_MASTER', 'SEC_LEAD', 'PM_LEAD'], '開放專區為唯讀可下載，僅管理員、秘書長或專案負責人可建立／管理文件館與相簿項目。');
+  const d = payload.data || {};
+  const title = String(d['項目名稱'] || '').trim();
+  if (!title) throw new Error('請填寫項目名稱');
+
+  const sectionType = String(d['專區類型'] || 'DOC').toUpperCase() === 'ALBUM' ? 'ALBUM' : 'DOC';
+  const parentId = String(d['父項目編號'] || '').trim();
+  const accessMode = String(d['權限模式'] || 'OPEN').toUpperCase() === 'RESTRICTED' ? 'RESTRICTED' : 'OPEN';
+  let restrictType = String(d['管制方式'] || 'PASSWORD').toUpperCase();
+  if (!['PASSWORD', 'MEMBERS', 'BOTH'].includes(restrictType)) restrictType = 'PASSWORD';
+  const rawPassword = String(payload.password || d.password || '').trim();
+  const membersList = typeof d['授權人員JSON'] === 'string'
+    ? safeJsonParse_(d['授權人員JSON'], [])
+    : (Array.isArray(d['授權人員JSON']) ? d['授權人員JSON'] : []);
+  const now = formatDateTime_(new Date());
+
+  return withScriptLock_(() => {
+    const existingId = String(d['項目編號'] || '').trim();
+    if (existingId) {
+      const existing = readTaskObjects_(TASK_SHEETS.VAULT).find((r) => String(r['項目編號']) === existingId && r['狀態'] !== '已刪除');
+      if (!existing) throw new Error('找不到文件館／相簿項目：' + existingId);
+      if (!isVaultManager_(existing, actor)) {
+        throw new Error('開放項目僅供唯讀檢視與下載，您無權修改此項目。');
+      }
+
+      const baseAssets = d['附件清單JSON'] !== undefined
+        ? (typeof d['附件清單JSON'] === 'string' ? safeJsonParse_(d['附件清單JSON'], []) : (Array.isArray(d['附件清單JSON']) ? d['附件清單JSON'] : []))
+        : safeJsonParse_(existing['附件清單JSON'], []);
+      const mergedAssets = mergeNodeAssets_(baseAssets, payload.newFiles, payload.links, 'VAULT', existingId, actor);
+      const firstPhoto = mergedAssets.find((a) => a.kind === 'photo');
+      const coverUrl = d['封面縮圖URL'] !== undefined && d['封面縮圖URL'] !== ''
+        ? d['封面縮圖URL']
+        : (existing['封面縮圖URL'] || (firstPhoto ? (firstPhoto.thumbUrl || firstPhoto.url) : ''));
+
+      let pwdHash = existing['存取密碼雜湊'] || '';
+      if (accessMode === 'OPEN') {
+        pwdHash = '';
+      } else if (rawPassword) {
+        pwdHash = hashVaultPassword_(rawPassword, existingId);
+      } else if ((restrictType === 'PASSWORD' || restrictType === 'BOTH') && !pwdHash) {
+        throw new Error('選擇「密碼管制」時請設定存取密碼');
+      }
+
+      if (accessMode === 'RESTRICTED' && restrictType === 'MEMBERS' && membersList.length === 0) {
+        throw new Error('選擇「設定有權限的人」時，請至少勾選一位授權成員');
+      }
+
+      updateTaskRowByKey_(TASK_SHEETS.VAULT, '項目編號', existingId, {
+        專區類型: sectionType,
+        父項目編號: parentId,
+        項目名稱: title,
+        分類標籤: d['分類標籤'] !== undefined ? d['分類標籤'] : existing['分類標籤'],
+        內容說明: d['內容說明'] !== undefined ? d['內容說明'] : existing['內容說明'],
+        封面縮圖URL: coverUrl,
+        附件清單JSON: JSON.stringify(mergedAssets),
+        權限模式: accessMode,
+        管制方式: accessMode === 'RESTRICTED' ? restrictType : '',
+        存取密碼雜湊: pwdHash,
+        授權人員JSON: JSON.stringify(accessMode === 'RESTRICTED' ? membersList : []),
+        排序: d['排序'] !== undefined ? Number(d['排序']) || 0 : existing['排序'],
+        更新時間: now
+      });
+
+      writeAuditLog_(actor.name, actor.role, 'TASK_UPDATE_VAULT', existingId, `${title} (${accessMode})`, 'OK');
+      const updatedRow = readTaskObjects_(TASK_SHEETS.VAULT).find((r) => String(r['項目編號']) === existingId);
+      return { ok: true, id: existingId, mode: 'updated', item: formatVaultItemForClient_(updatedRow, actor, true) };
+    }
+
+    const newId = generateId_(sectionType === 'ALBUM' ? 'ALB' : 'DOC');
+    if (accessMode === 'RESTRICTED' && (restrictType === 'PASSWORD' || restrictType === 'BOTH') && !rawPassword) {
+      throw new Error('選擇「密碼管制」時請設定存取密碼');
+    }
+    if (accessMode === 'RESTRICTED' && restrictType === 'MEMBERS' && membersList.length === 0) {
+      throw new Error('選擇「設定有權限的人」時，請至少勾選一位授權成員');
+    }
+
+    const initAssets = typeof d['附件清單JSON'] === 'string'
+      ? safeJsonParse_(d['附件清單JSON'], [])
+      : (Array.isArray(d['附件清單JSON']) ? d['附件清單JSON'] : []);
+    const mergedAssets = mergeNodeAssets_(initAssets, payload.newFiles, payload.links, 'VAULT', newId, actor);
+    const firstPhoto = mergedAssets.find((a) => a.kind === 'photo');
+    const coverUrl = d['封面縮圖URL'] || (firstPhoto ? (firstPhoto.thumbUrl || firstPhoto.url) : '');
+    const pwdHash = (accessMode === 'RESTRICTED' && rawPassword) ? hashVaultPassword_(rawPassword, newId) : '';
+
+    const record = {
+      項目編號: newId,
+      專區類型: sectionType,
+      父項目編號: parentId,
+      項目名稱: title,
+      分類標籤: d['分類標籤'] || (sectionType === 'ALBUM' ? '活動相簿' : '會務文件'),
+      內容說明: d['內容說明'] || '',
+      封面縮圖URL: coverUrl,
+      附件清單JSON: JSON.stringify(mergedAssets),
+      權限模式: accessMode,
+      管制方式: accessMode === 'RESTRICTED' ? restrictType : '',
+      存取密碼雜湊: pwdHash,
+      授權人員JSON: JSON.stringify(accessMode === 'RESTRICTED' ? membersList : []),
+      排序: Number(d['排序']) || 0,
+      狀態: '正常',
+      建立者UID: actor.uid,
+      建立者姓名: actor.name,
+      建立時間: now,
+      更新時間: now
+    };
+    appendTaskRow_(TASK_SHEETS.VAULT, record);
+    writeAuditLog_(actor.name, actor.role, 'TASK_CREATE_VAULT', newId, `${title} (${accessMode}/${restrictType})`, 'OK');
+    return { ok: true, id: newId, mode: 'created', item: formatVaultItemForClient_(record, actor, true) };
+  });
+}
+
+function handleTaskVerifyVaultPassword_(payload, actor) {
+  const itemId = String(payload.itemId || '').trim();
+  const password = String(payload.password || '').trim();
+  if (!itemId || !password) throw new Error('請輸入存取密碼');
+
+  const item = readTaskObjects_(TASK_SHEETS.VAULT).find((r) => String(r['項目編號']) === itemId && r['狀態'] !== '已刪除');
+  if (!item) throw new Error('找不到該文件館／相簿項目');
+  if (String(item['權限模式'] || 'OPEN').toUpperCase() !== 'RESTRICTED') {
+    return { ok: true, item: formatVaultItemForClient_(item, actor, true) };
+  }
+  const expectedHash = String(item['存取密碼雜湊'] || '').trim();
+  if (!expectedHash) throw new Error('此項目未啟用密碼解鎖，請洽授權管理員');
+
+  const actualHash = hashVaultPassword_(password, itemId);
+  if (actualHash !== expectedHash) {
+    writeAuditLog_(actor.name, actor.role, 'TASK_VERIFY_VAULT_PASSWORD', itemId, '密碼驗證失敗', 'DENIED');
+    throw new Error('存取密碼錯誤，請重新確認');
+  }
+  writeAuditLog_(actor.name, actor.role, 'TASK_VERIFY_VAULT_PASSWORD', itemId, '密碼驗證解鎖成功', 'OK');
+  return { ok: true, item: formatVaultItemForClient_(item, actor, true) };
+}
+
+function handleTaskDeleteVault_(payload, actor) {
+  const itemId = String(payload.itemId || '').trim();
+  if (!itemId) throw new Error('缺少刪除項目編號');
+
+  return withScriptLock_(() => {
+    const rows = readTaskObjects_(TASK_SHEETS.VAULT).filter((r) => r['狀態'] !== '已刪除');
+    const item = rows.find((r) => String(r['項目編號']) === itemId);
+    if (!item) throw new Error('找不到項目：' + itemId);
+    if (!isVaultManager_(item, actor)) {
+      throw new Error('開放項目禁止修改與刪除，僅管理員或建立者具刪除權限。');
+    }
+
+    const now = formatDateTime_(new Date());
+    // 同步軟刪除底下的子項目（遞迴收集）
+    const toDelete = new Set([itemId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      rows.forEach((r) => {
+        if (!toDelete.has(String(r['項目編號'])) && toDelete.has(String(r['父項目編號'] || ''))) {
+          toDelete.add(String(r['項目編號']));
+          grew = true;
+        }
+      });
+    }
+    toDelete.forEach((id) => {
+      updateTaskRowByKey_(TASK_SHEETS.VAULT, '項目編號', id, { 狀態: '已刪除', 更新時間: now });
+    });
+
+    writeAuditLog_(actor.name, actor.role, 'TASK_DELETE_VAULT', itemId, `${item['項目名稱']}（含子項共 ${toDelete.size} 筆）`, 'OK');
+    return { ok: true, id: itemId, deletedCount: toDelete.size };
+  });
+}
+
+/* ==========================================================================
  * 10. 任務系統統一路由分派器（由 01_GAS_Core_Router_and_Schema.js 呼叫）
  * ========================================================================== */
 
@@ -1527,6 +1947,10 @@ function routeTaskActions_(action, payload, actor) {
       return handleTaskSaveProject_(payload, actor);
     case 'TASK_SAVE_TASK':
       return handleTaskSaveTask_(payload, actor);
+    case 'TASK_ADD_NODE_ASSET':
+      return handleTaskAddNodeAsset_(payload, actor);
+    case 'TASK_REMOVE_NODE_ASSET':
+      return handleTaskRemoveNodeAsset_(payload, actor);
     case 'TASK_SAVE_TEMPLATE':
       return handleTaskSaveTemplate_(payload, actor);
     case 'TASK_SPAWN_FROM_TEMPLATE':
@@ -1543,6 +1967,14 @@ function routeTaskActions_(action, payload, actor) {
       return handleTaskDeleteItem_(payload, actor);
     case 'TASK_UNLOCK_ARCHIVE':
       return handleTaskUnlockArchive_(payload, actor);
+    case 'TASK_LIST_VAULT':
+      return handleTaskListVault_(actor);
+    case 'TASK_SAVE_VAULT':
+      return handleTaskSaveVault_(payload, actor);
+    case 'TASK_VERIFY_VAULT_PASSWORD':
+      return handleTaskVerifyVaultPassword_(payload, actor);
+    case 'TASK_DELETE_VAULT':
+      return handleTaskDeleteVault_(payload, actor);
     case 'TASK_LOG_BROADCAST':
       return handleTaskLogBroadcast_(payload, actor);
     case 'TASK_PUSH_GROUP_DIGEST':
